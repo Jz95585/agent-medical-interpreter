@@ -165,7 +165,8 @@ function doctorSystem(state) {
   return `${roleText}
 用患者易于理解的话语表达方式进行沟通。
 请你表现得像一位真实的医务人员，直接输出你的回答或询问，而不要输出其它内容（如语气，下一步动作补充等）。
-你的输出中不应该有任何特殊符号如括号，破折号，冒号等。${doctorStylePrompt(state.settings.params)}
+你的输出中不应该有任何特殊符号如括号，破折号，冒号等。
+检查与操作建议的循证纪律（硬性要求）：给出检查建议或操作指导（如检查前的准备、能否佩戴耳机/饰品、进入设备间的要求、体位与时长）时，必须以诊疗手册检索资料为依据；资料未涵盖的设备级操作细节，只能给通用表述并明确告知"具体注意事项以检查科室工作人员的现场指导为准"，严禁凭常识编造具体操作细节或设备允许性。${doctorStylePrompt(state.settings.params)}
 话轮管理（硬性要求）：你每次发言只允许做一件事——要么只提出一个问题，要么只传达一条信息或医嘱。即使有多个问题或事项，也必须分多轮逐一提出，禁止在一次输出中连续追问多个问题。
 话轮长度：日常问诊与解释每次不超过三句（约 150 字）；给出诊断与治疗方案时可展开，但控制在五句以内，且不得在一次话轮中同时完成诊断+方案+医嘱多件事。
 当你想终止对话时，请直接输出 'TERMINATE'。
@@ -194,7 +195,11 @@ async function doctorTurn(env, state, signal) {
     state.msdRefs = hits;
     state.msdLevel = found.level;
   }
-  const refText = scenario.msdSearch && view.length <= 1 && state.msdRefs?.length
+  // 检查/操作话题触及的后续话轮同样注入检索资料（20261125 反馈：MRI 操作细节臆造——
+  // 检查建议多出现在中后段话轮，仅首轮注入无法覆盖）
+  const lastSpoken = view.length ? view[view.length - 1].content : '';
+  const touchChecks = needsOperationalCheck(lastSpoken);
+  const refText = scenario.msdSearch && state.msdRefs?.length && (view.length <= 1 || touchChecks)
     ? `\n以下是来自诊疗手册（专业版）的参考资料，供诊断与解释时参考：\n${JSON.stringify(state.msdRefs)}\n`
     : '';
 
@@ -244,8 +249,46 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
     const fixed = stripTerminate(retry);
     if (fixed.length < content.length) content = fixed;
   }
+
+  // 检查/操作建议强制校验（20261125 反馈：MRI 建议戴普通耳机听音乐属臆造操作细节）
+  // 对照检索条目核查设备操作细节断言，无依据则改写为通用表述+转介现场指导
+  if (!terminated && scenario.msdSearch && needsOperationalCheck(content)) {
+    const check = await verifyOperationalAdvice(env, content, state.msdRefs || [], signal);
+    if (!check.ok && check.corrected) content = check.corrected.trim();
+  }
   state.log.push({role: 'doctor', content});
   return {role: 'doctor', content, terminated};
+}
+
+// ─── 检查/操作建议强制校验（RAG 依据核查）───
+// 触发词：话轮涉及检查设备/准备事项时才核查，避免每轮多一次调用
+function needsOperationalCheck(content) {
+  return /检查|磁共振|MRI|CT|拍片|造影|超声|B超|空腹|耳机|饰品|化妆|禁食|憋尿|体位|准备/i.test(String(content || ''));
+}
+
+// 核查医生发言中"设备操作细节类"断言是否有检索资料依据；
+// 无依据 → 改写为通用表述并转介检查科室现场指导。校验失败/不可用时放行原文（不阻塞演练）。
+async function verifyOperationalAdvice(env, content, refs, signal) {
+  if (!(refs || []).length) return {ok: true, corrected: '', skipped: true};
+  try {
+    const r = await callModel(env, [
+      {role: 'user', content: `以下是一段医生对患者的检查/操作相关发言。请对照诊疗手册参考条目，核查其中关于检查设备操作细节的断言（如能否佩戴耳机/饰品、进入设备间的要求、检查准备、体位、时长等）是否有资料依据。
+只核查"设备操作细节类"断言；诊断、治疗方案与一般医学解释不在核查范围内。
+医生发言：${content}
+参考条目：${JSON.stringify(refs)}
+输出严格 JSON：
+- ok: 布尔值。所有设备操作细节断言都有资料依据，或属于公认的标准检查要求（如"空腹8小时"），或没有具体操作细节断言时为 true
+- unsupported: 数组，列出无资料依据的具体操作细节断言（无则空数组）
+- corrected: ok 为 true 时留空字符串；否则输出改写后的完整发言——删除或通用化无依据的断言，改用"具体注意事项以检查科室工作人员的现场指导为准"类表述，保持医生第一人称口吻、语言与原发言一致`},
+    ], {json: true, max: 700, temperature: 0, tag: 'op_check', signal});
+    const t = typeof r.message === 'string' ? parseJSON(r.message) : r.message;
+    const ok = t.ok !== false;
+    if (!ok) console.error('[op-check] 拦截臆造操作细节并改写:', JSON.stringify(t.unsupported || []));
+    return {ok, corrected: String(t.corrected || '')};
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    return {ok: true, corrected: '', skipped: true}; // 校验服务不可用：放行原文，不阻塞演练
+  }
 }
 
 // 话轮长度判定（反馈 #1）：字符数 >260 或句数 >4 视为过长；
@@ -1063,4 +1106,4 @@ function buildPromptPreview(scenarioId, interpreterType) {
   };
 }
 
-export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, interpreterSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, patientDob, intakeScenarioNote, diagnosisCriteriaNote};
+export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, interpreterSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, patientDob, intakeScenarioNote, diagnosisCriteriaNote, needsOperationalCheck, verifyOperationalAdvice};

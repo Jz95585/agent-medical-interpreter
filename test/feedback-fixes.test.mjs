@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {patientDob, intakeScenarioNote, diagnosisCriteriaNote, patientSystem} from '../src/agents.mjs';
+import {patientDob, intakeScenarioNote, diagnosisCriteriaNote, patientSystem, doctorSystem, needsOperationalCheck, verifyOperationalAdvice} from '../src/agents.mjs';
 import {religionProfilePrompt, dietProfilePrompt, tabooProfilePrompt} from '../src/personas.mjs';
 import {buildScriptDocx} from '../src/docx.mjs';
 import {getScenario} from '../src/scenarios.mjs';
@@ -92,4 +92,29 @@ test('patientSystem 注入条件特征触发纪律', () => {
   assert.ok(sys.includes('条件特征触发纪律'), '应注入触发纪律');
   assert.ok(sys.includes('磁共振'), '纪律应含幽闭恐惧/MRI 示例');
   assert.ok(sys.includes('严禁在相关话题尚未出现时'), '应明确禁止无铺垫植入');
+});
+
+// RAG 强制校验：医生检查/操作建议的循证纪律 + 触发词 + 校验放行
+test('检查操作建议循证纪律与强制校验', t => {
+  // doctorSystem 硬性规则
+  const state = {
+    settings: {scenario: 'checkup', doctorLanguage: '中文', params: {}},
+    doctor: {name: '张医生', specialization: '骨科', roleLabel: '医生'},
+    patientInfo: {language: '英文'},
+  };
+  const sys = doctorSystem(state);
+  assert.ok(sys.includes('检查与操作建议的循证纪律'), '应包含循证纪律');
+  assert.ok(sys.includes('严禁凭常识编造具体操作细节'), '应禁止臆造设备级细节');
+  assert.ok(sys.includes('以检查科室工作人员的现场指导为准'), '无据时应转介现场指导');
+
+  // 触发词判定
+  assert.equal(needsOperationalCheck('建议做一个磁共振检查看看神经受压情况'), true);
+  assert.equal(needsOperationalCheck('检查前需要空腹八小时'), true);
+  assert.equal(needsOperationalCheck('您好，请问哪里不舒服？'), false);
+
+  // 校验服务：干跑返回 ok=true 放行原文
+  const refs = [{title: '腰椎间盘突出症', topic: '肌肉骨骼', subTopic: '颈背痛', content: '诊断依靠CT或MRI'}];
+  return verifyOperationalAdvice({DRY_RUN: '1'}, '检查时可以戴耳机听音乐', refs).then(res => {
+    assert.equal(res.ok, true, '干跑校验放行');
+  });
 });
