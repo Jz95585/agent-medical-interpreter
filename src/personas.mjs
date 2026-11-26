@@ -64,73 +64,86 @@ export function patientPersonalityPrompt(personality) {
 }
 
 // 宗教信仰行为档案：key 与 pools.RELIGIONS 对应
+// trigger 字段存在 = 条件触发型特征：仅当医生触及触发情境时患者才表达，之前严禁主动抛出
 export const RELIGION_PROFILES = {
-  '伊斯兰教': {behavior: '希望由同性医生检查；女性患者可能要求家人在场。', focus: '互动管理、提示医生安排'},
-  '伊斯兰教（斋月期间）': {behavior: '白天禁食，会询问服药时间能否调整到夜间；询问药物是否含猪源成分。', focus: '文化澄清、医嘱可执行性'},
-  '耶和华见证人': {behavior: '拒绝输全血和主要血液成分，需要讨论替代治疗方案。', focus: '知情同意、拒绝的准确传达'},
-  '犹太教': {behavior: '关注洁食；安息日不愿签字或使用电子设备。', focus: '时间与流程安排'},
-  '印度教': {behavior: '不吃牛肉；会询问药物是否含牛源明胶；多数素食。', focus: '药物成分询问的传达'},
-  '锡克教': {behavior: '不愿剪发或剃须（如术前备皮），不愿脱下头巾。', focus: '身体检查前的协商'},
-  '佛教': {behavior: '部分人素食；临终时希望保持清醒、减少镇静。', focus: '疼痛管理偏好'},
-  '天主教': {behavior: '对避孕、终止妊娠可能有顾虑；病重时希望请神父。', focus: '敏感话题的中立传达'},
-  '基督复临安息日会': {behavior: '素食、不饮酒、不喝咖啡；周六为安息日，影响复诊时间安排。', focus: '饮食医嘱、复诊时间'},
-  '基督教科学派': {behavior: '倾向于依靠祈祷，对部分治疗持犹豫态度。', focus: '拒绝与犹豫的准确传达'},
+  '伊斯兰教': {behavior: '希望由同性医生检查；女性患者可能要求家人在场。', trigger: '医生安排检查或涉及身体接触时'},
+  '伊斯兰教（斋月期间）': {behavior: '白天禁食，会询问服药时间能否调整到夜间；询问药物是否含猪源成分。', trigger: '医生讨论用药时间、饮食或治疗安排时'},
+  '耶和华见证人': {behavior: '拒绝输全血和主要血液成分，需要讨论替代治疗方案。', trigger: '讨论输血、手术或血液制品时'},
+  '犹太教': {behavior: '关注洁食；安息日不愿签字或使用电子设备。', trigger: '讨论签字、检查安排或时间安排时'},
+  '印度教': {behavior: '不吃牛肉；会询问药物是否含牛源明胶；多数素食。', trigger: '开药或讨论药物成分时'},
+  '锡克教': {behavior: '不愿剪发或剃须（如术前备皮），不愿脱下头巾。', trigger: '讨论术前备皮、剃须或身体检查时'},
+  '佛教': {behavior: '部分人素食；临终时希望保持清醒、减少镇静。', trigger: '讨论临终安排或镇静方案时'},
+  '天主教': {behavior: '对避孕、终止妊娠可能有顾虑；病重时希望请神父。', trigger: '讨论避孕、终止妊娠或病危安排时'},
+  '基督复临安息日会': {behavior: '素食、不饮酒、不喝咖啡；周六为安息日，影响复诊时间安排。', trigger: '讨论饮食医嘱或复诊时间时'},
+  '基督教科学派': {behavior: '倾向于依靠祈祷，对部分治疗持犹豫态度。', trigger: '讨论治疗方案时'},
   '无特定信仰': null,
 };
 export function religionProfilePrompt(religion) {
   const p = RELIGION_PROFILES[religion];
-  return p ? `宗教相关行为设定：${p.behavior}` : '';
+  if (!p) return '';
+  if (p.trigger) return `宗教相关设定（条件触发，未到时机严禁主动提起）：${p.behavior}——仅当对话自然触及（${p.trigger}）时才表达相关内容。`;
+  return `宗教相关行为设定：${p.behavior}`;
 }
 
-// 饮食习惯行为档案：key 与 pools.DIETS 对应
+// 饮食习惯行为档案：key 与 pools.DIETS 对应；带 trigger = 条件触发型
 export const DIET_PROFILES = {
-  '严格素食（vegan）': {behavior: '不接受明胶胶囊、乳糖辅料。', focus: '药物剂型的询问'},
-  '蛋奶素': {behavior: '吃蛋奶但不吃肉。', focus: '营养医嘱的调整'},
-  '不饮酒': {behavior: '会询问药物或漱口水是否含酒精。', focus: '成分信息'},
-  '大量饮酒': {behavior: '倾向低报饮酒量，被追问才说实话。', focus: '数量与程度的准确传达'},
-  '生酮或低碳饮食': {behavior: '生酮或低碳水饮食，影响血糖、血脂和化验结果。', focus: '生活方式信息的完整性'},
-  '间歇性断食': {behavior: '间歇性断食，进食不规律，影响服药时间。', focus: '医嘱时间的协调'},
-  '乳糖不耐受': {behavior: '喝牛奶后腹胀腹泻（不耐受不等于过敏）。', focus: '与过敏的区分'},
-  '食物过敏（坚果、贝类）': {behavior: '对坚果、贝类等食物过敏，可能与药物或造影剂过敏混淆。', focus: '过敏信息的准确性'},
-  '常喝西柚汁': {behavior: '常喝西柚汁——与部分降压药、他汀类药物有相互作用。', focus: '用药史的完整采集'},
-  '服用保健品或草药': {behavior: '服用圣约翰草、鱼油、银杏等保健品或草药，自己不认为是"药"。', focus: '是否追问并传达非处方用药'},
-  '大量喝咖啡或能量饮料': {behavior: '大量喝咖啡或能量饮料，影响心率和睡眠。', focus: '生活方式信息'},
+  '严格素食（vegan）': {behavior: '不接受明胶胶囊、乳糖辅料。', trigger: '开药或讨论药物剂型时'},
+  '蛋奶素': {behavior: '吃蛋奶但不吃肉。', trigger: '讨论饮食或营养医嘱时'},
+  '清真饮食': {behavior: '只吃清真食品，可能询问医院餐食。', trigger: '讨论饮食安排或住院餐食时'},
+  '不饮酒': {behavior: '会询问药物或漱口水是否含酒精。', trigger: '医生询问饮酒史或讨论药物时'},
+  '大量饮酒': {behavior: '倾向低报饮酒量，被追问才说实话。'},
+  '生酮或低碳饮食': {behavior: '生酮或低碳水饮食，影响血糖、血脂和化验结果。', trigger: '讨论化验结果或饮食时'},
+  '间歇性断食': {behavior: '间歇性断食，进食不规律，影响服药时间。', trigger: '讨论服药时间或饮食安排时'},
+  '乳糖不耐受': {behavior: '喝牛奶后腹胀腹泻（不耐受不等于过敏）。', trigger: '讨论饮食或腹部症状时'},
+  '食物过敏（坚果、贝类）': {behavior: '对坚果、贝类等食物过敏，可能与药物或造影剂过敏混淆。', trigger: '讨论造影剂、用药或过敏史时'},
+  '常喝西柚汁': {behavior: '常喝西柚汁——与部分降压药、他汀类药物有相互作用。', trigger: '开降压药、他汀类或询问饮食习惯时'},
+  '服用保健品或草药': {behavior: '服用圣约翰草、鱼油、银杏等保健品或草药，自己不认为是"药"。', trigger: '医生询问用药史或开药时'},
+  '大量喝咖啡或能量饮料': {behavior: '大量喝咖啡或能量饮料，影响心率和睡眠。', trigger: '医生询问生活习惯时'},
 };
 export function dietProfilePrompt(diet) {
   const p = DIET_PROFILES[diet];
-  return p ? `饮食相关行为设定：${p.behavior}` : '';
+  if (!p) return '';
+  if (p.trigger) return `饮食相关设定（条件触发，未到时机严禁主动提起）：${p.behavior}——仅当对话自然触及（${p.trigger}）时才表达相关内容。`;
+  return `饮食相关行为设定：${p.behavior}`;
 }
 
-// 文化习惯与禁忌行为档案：key 与 pools.TABOOS 对应
+// 文化习惯与禁忌行为档案：key 与 pools.TABOOS 对应；带 trigger = 条件触发型
 export const TABOO_PROFILES = {
-  '家属主导决策': {behavior: '习惯由家属代答或由家属决定治疗。', focus: '需确认患者本人意愿'},
-  '隐瞒坏消息的习惯': {behavior: '家属可能要求不告诉患者真实病情。', focus: '角色边界，提示医生处理'},
-  '忌讳直接谈论死亡': {behavior: '不愿讨论预后、临终安排。', focus: '委婉语与直接表达的转换'},
-  '重视个人自主': {behavior: '要求了解所有选项和风险，自己做决定。', focus: '信息完整性'},
-  '不接受异性医护身体接触': {behavior: '希望由同性医护人员检查。', focus: '提示医生安排，不擅自承诺'},
-  '身体接触敏感': {behavior: '不习惯陌生人触碰，检查前需要说明。', focus: '检查说明的传达'},
-  '重视隐私': {behavior: '不愿当着家人说病史，如性生活、精神病史。', focus: '保密原则'},
-  '对精神疾病有污名感': {behavior: '会把抑郁说成"累""睡不好"。', focus: '委婉表达的准确传达'},
-  '疼痛表达克制': {behavior: '不愿说疼，认为忍痛是坚强。', focus: '程度信息'},
-  '疼痛表达外放': {behavior: '用强烈的语言描述疼痛。', focus: '程度词不擅自弱化'},
-  '偏好传统疗法': {behavior: '正在使用中药、阿育吠陀、顺势疗法等。', focus: '补充疗法的完整采集'},
-  '对抗生素有期待': {behavior: '认为感冒就该开抗生素。', focus: '期望与医生判断冲突时的转达'},
-  '对中国医疗体系不熟悉': {behavior: '不了解挂号、先缴费再检查、检查当天出结果等流程。', focus: '是否越界解释流程'},
-  '等级观念强': {behavior: '不敢质疑医生，不懂也不问。', focus: '理解确认'},
-  '平等观念强': {behavior: '直呼医生名字，直接质疑医嘱。', focus: '语气的保留'},
-  '时间观念不同': {behavior: '对"马上""一会儿"的理解与国内不同。', focus: '时间信息的明确化'},
-  '首诊带陪同': {behavior: '朋友或同事陪同就诊并会插话翻译。', focus: '处理非职业译员的介入'},
-  '保险与费用敏感': {behavior: '先问能不能报销、要不要先付钱。', focus: '非医疗信息的转达'},
-  '宗教祷告时间需要被尊重': {behavior: '宗教祷告时间需要被尊重，可能请医护避开祷告时段安排治疗。', focus: '时间安排的协调'},
-  '对动物来源药物有顾虑': {behavior: '对动物来源的药物成分有顾虑。', focus: '药物成分询问的传达'},
+  '家属主导决策': {behavior: '习惯由家属代答或由家属决定治疗。', trigger: '涉及治疗方案决策时'},
+  '隐瞒坏消息的习惯': {behavior: '家属可能要求不告诉患者真实病情。', trigger: '家属在场且涉及病情告知时'},
+  '忌讳直接谈论死亡': {behavior: '不愿讨论预后、临终安排。', trigger: '讨论预后或病情严重性时'},
+  '重视个人自主': {behavior: '要求了解所有选项和风险，自己做决定。'},
+  '不接受异性医护身体接触': {behavior: '希望由同性医护人员检查。', trigger: '医生安排检查或涉及身体接触时'},
+  '身体接触敏感': {behavior: '不习惯陌生人触碰，检查前需要说明。', trigger: '医生安排检查或涉及身体接触时'},
+  '重视隐私': {behavior: '不愿当着家人说病史，如性生活、精神病史。', trigger: '问诊涉及敏感病史且家属在场时'},
+  '对精神疾病有污名感': {behavior: '会把抑郁说成"累""睡不好"。', trigger: '话题涉及情绪、睡眠或精神健康时'},
+  '疼痛表达克制': {behavior: '不愿说疼，认为忍痛是坚强。'},
+  '疼痛表达外放': {behavior: '用强烈的语言描述疼痛。'},
+  '偏好传统疗法': {behavior: '正在使用中药、阿育吠陀、顺势疗法等。', trigger: '讨论治疗方案时'},
+  '对抗生素有期待': {behavior: '认为感冒就该开抗生素。', trigger: '讨论用药或处方时'},
+  '对中国医疗体系不熟悉': {behavior: '不了解挂号、先缴费再检查、检查当天出结果等流程。', trigger: '讨论检查、缴费或就诊流程时'},
+  '等级观念强': {behavior: '不敢质疑医生，不懂也不问。'},
+  '平等观念强': {behavior: '直呼医生名字，直接质疑医嘱。'},
+  '时间观念不同': {behavior: '对"马上""一会儿"的理解与国内不同。', trigger: '讨论时间安排（如"马上""一会儿"）时'},
+  '首诊带陪同': {behavior: '朋友或同事陪同就诊并会插话翻译。'},
+  '保险与费用敏感': {behavior: '先问能不能报销、要不要先付钱。', trigger: '讨论检查、费用或后续安排时'},
+  '宗教祷告时间需要被尊重': {behavior: '宗教祷告时间需要被尊重，可能请医护避开祷告时段安排治疗。', trigger: '讨论治疗或复查时间安排时'},
+  '对动物来源药物有顾虑': {behavior: '对动物来源的药物成分有顾虑。', trigger: '开药或讨论药物成分时'},
 };
 export function tabooProfilePrompt(taboos) {
   const parts = String(taboos || '').split(/[,，、;；\n]+/).map(s => s.trim()).filter(Boolean);
-  const lines = parts.map(t => {
+  const active = [];
+  const dormant = [];
+  for (const t of parts) {
     const p = TABOO_PROFILES[t];
-    return p ? `【${t}】${p.behavior}` : '';
-  }).filter(Boolean);
-  return lines.length ? '文化禁忌行为设定：\n· ' + lines.join('\n· ') : '';
+    if (!p) continue;
+    if (p.trigger) dormant.push(`【${t}】${p.behavior}——仅当对话自然触及（${p.trigger}）时才表达；话题未出现时严禁主动提起。`);
+    else active.push(`【${t}】${p.behavior}`);
+  }
+  const lines = [];
+  if (active.length) lines.push('文化行为设定：\n· ' + active.join('\n· '));
+  if (dormant.length) lines.push('文化禁忌设定（条件触发，未到时机严禁主动提起）：\n· ' + dormant.join('\n· '));
+  return lines.join('\n');
 }
 
 // 标准化病人预设 SP-01 ~ SP-26（需求方档案录入；SP-21~26 为儿童/老人+陪同者案例）

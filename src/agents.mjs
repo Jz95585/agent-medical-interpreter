@@ -273,13 +273,16 @@ function patientView(state) {
 function patientSystem(state, belief = '', diet = '', taboo = '') {
   const info = state.patientInfo;
   // 人物画像档案注入：性格行为 + 宗教/饮食/禁忌行为表现 + 陪同者（需求方设定文档）
+  // 条件特征触发纪律：特殊顾虑/病史/禁忌只有在医生触及对应话题时才可自然提出（20261125 反馈：
+  // 医生未提 MRI 时患者硬凑幽闭恐惧）。既往症中的自由文本条件特征同样受此纪律约束。
+  const triggerDiscipline = `条件特征触发纪律（硬性要求）：你的设定或病史中可能包含特殊顾虑（如幽闭恐惧症、过敏史、宗教禁忌、特殊饮食习惯等）。这类信息只有当医生在对话中自然触及对应话题时才可提出——例如医生提到要做磁共振等封闭检查时才提出幽闭恐惧，医生讨论造影剂或用药时才提出过敏顾虑，医生讨论用药时间时才提出斋月禁食。严禁在相关话题尚未出现时为了体现设定而主动抛出，也不要生硬地塞进无关回答；若整场对话都未触及对应话题，不提是完全正常的。`;
   const personaExtras = [
     patientPersonalityPrompt(info.personality),
     religionProfilePrompt(info.religion),
     dietProfilePrompt(info.dietary),
     tabooProfilePrompt(info.taboos),
     info.companion ? `陪同情况：${info.companion}。陪同者可能会替你补充信息或代你回答部分问题，请自然体现陪同者在场。` : '',
-  ].filter(Boolean).join('\n');
+  ].filter(Boolean).join('\n') + '\n' + triggerDiscipline;
   return `你是一名叫 ${info.name} 的患者，来自${info.country}。
 你的母语是${info.language}。
 你的症状是：${info.disease_info.symptoms.join('、')}。

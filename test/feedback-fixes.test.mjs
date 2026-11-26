@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {patientDob, intakeScenarioNote, diagnosisCriteriaNote} from '../src/agents.mjs';
+import {patientDob, intakeScenarioNote, diagnosisCriteriaNote, patientSystem} from '../src/agents.mjs';
+import {religionProfilePrompt, dietProfilePrompt, tabooProfilePrompt} from '../src/personas.mjs';
 import {buildScriptDocx} from '../src/docx.mjs';
 import {getScenario} from '../src/scenarios.mjs';
 
@@ -63,4 +64,32 @@ test('docx 导出带修改意见、润色建议与出生日期', () => {
   assert.ok(buf.includes(Buffer.from('润色建议', 'utf8')), 'docx 应包含润色建议');
   assert.ok(buf.includes(Buffer.from('1986-03-05', 'utf8')), '患者小传应包含出生日期');
   assert.ok(buf.includes(Buffer.from('漏译了', 'utf8')), '修改意见内容应落盘');
+});
+
+// 条件特征触发纪律：信息披露类设定休眠到触发时机，行为方式类正常注入
+test('条件特征分主动/休眠两型注入', () => {
+  const jw = religionProfilePrompt('耶和华见证人');
+  assert.ok(jw.includes('条件触发') && jw.includes('输血'), '耶和华见证人应休眠，输血话题触发');
+  const ramadan = dietProfilePrompt('间歇性断食') || religionProfilePrompt('伊斯兰教（斋月期间）');
+  assert.ok(ramadan.includes('条件触发'), '斋月禁食应休眠');
+  const activeTaboo = tabooProfilePrompt('疼痛表达外放');
+  assert.ok(activeTaboo.includes('强烈的语言') && !activeTaboo.includes('条件触发'), '行为方式类禁忌不休眠');
+  const mixed = tabooProfilePrompt('疼痛表达克制,重视隐私');
+  assert.ok(mixed.includes('条件触发') && mixed.includes('不愿当着家人说病史'), '混合禁忌应分组注入');
+});
+
+// patientSystem 通用纪律覆盖既往症自由文本（f1 幽闭恐惧症案例）
+test('patientSystem 注入条件特征触发纪律', () => {
+  const state = {
+    settings: {scenario: 'followup', mode: 'drill'},
+    patientInfo: {
+      name: 'Emily', country: '英国', language: '英文', personality: '平和',
+      religion: '无特定信仰', dietary: '无特殊要求', taboos: '无特殊禁忌', health_literacy: '一般',
+      disease_info: {symptoms: ['腰痛'], medical_history: '幽闭恐惧症'},
+    },
+  };
+  const sys = patientSystem(state);
+  assert.ok(sys.includes('条件特征触发纪律'), '应注入触发纪律');
+  assert.ok(sys.includes('磁共振'), '纪律应含幽闭恐惧/MRI 示例');
+  assert.ok(sys.includes('严禁在相关话题尚未出现时'), '应明确禁止无铺垫植入');
 });
