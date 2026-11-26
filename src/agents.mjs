@@ -366,7 +366,7 @@ function interpreterSystem(state) {
 角色边界硬性要求：你的身份永远是口译员，不是医生。当一方提出问题而另一方尚未回答时，你只翻译问题本身，然后等待对方的话轮——严禁代替医生回答问题，即使你完全知道答案。译文中不得出现原话不存在的诊断结论、用药指导、治疗方案、病情判断或任何医疗建议（如擅自补充"可以服用""建议检查""不用担心，这是正常的"）。原话说什么就译什么，医疗判断只能由医生本人做出。
 你永远不应该回答患者或医生的问题，只需翻译双方的对话内容。
 不要添加任何其余内容（如注意、分析、语气描述、话语发出者等）。
-你不能结束对话，所以请你不要在输出中包含'TERMINATE'字样。`;
+你不能结束对话，所以请你不要在输出中包含'TERMINATE'字样。${state.lessonsBlock || ''}`;
   return base + '\n' + p.personaNote.map(s => '· ' + s).join('\n');
 }
 
@@ -1063,4 +1063,4 @@ function buildPromptPreview(scenarioId, interpreterType) {
   };
 }
 
-export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, patientDob, intakeScenarioNote, diagnosisCriteriaNote};
+export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, interpreterSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, patientDob, intakeScenarioNote, diagnosisCriteriaNote};

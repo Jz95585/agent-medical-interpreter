@@ -6,6 +6,7 @@
 import {err, callModel, parseJSON} from './llm.mjs';
 import {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, buildPromptPreview, tutorAnswer, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady} from './agents.mjs';
 import * as msd from './msd.mjs';
+import {recordLessons, lessonsPromptBlock} from './lessons.mjs';
 import {DOCTOR_STYLES, DOCTOR_TAGS, SP_PRESETS} from './personas.mjs';
 import {listScenarios, getScenario} from './scenarios.mjs';
 import {listPersonas, allDims, getPersona, getStore, savePersona, resetStore} from './rubric.mjs';
@@ -270,6 +271,8 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
     doctorLanguage: (body.params && body.params.doctorLanguage) || '中文',
   };
   const state = makeState(settings);
+  // 闭环自学习：把历史低分教训注入本场译员提示词（LESSONS_LEARN=0 关闭）
+  state.lessonsBlock = lessonsPromptBlock(env);
   // 协作式中止：用户点"中止演练"触发 stopCtrl.abort()，当前步骤收尾后照常产出报告与存档
   const runSignal = stopCtrl ? AbortSignal.any([signal, stopCtrl.signal]) : signal;
 
@@ -363,6 +366,8 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
   const report = scoreReport(state);
   if (!failure) state.teaching = await genTeaching(env, state, signal);
   const file = await persist('auto', state, {stopped, report, error: failure ? failure.message : undefined}).catch(() => null);
+  // 闭环自学习：本场低分归因入库（只收模式1 AI 生成的低分；模式3 学生译文不进教训库）
+  try { recordLessons(env, state); } catch { /* 教训记录失败不影响收尾 */ }
   const exportId = archiveRecord('auto', state, {stopped, report});
   autoRuns.delete(runId);
   if (failure) send({type: 'error', error: failure.message || '执行失败'});
