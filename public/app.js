@@ -459,28 +459,42 @@ function loadVoices() {
   if (!('speechSynthesis' in window)) return;
   const voices = speechSynthesis.getVoices();
   if (!voices.length) return;
-  const zh = voices.filter(v => /^zh/i.test(v.lang));
+  // 中文音色分层：zh-CN（普通话）优先；zh-HK（粤语）等其他变体单独标注，避免默认选中粤语
+  const isMandarin = (v) => /^zh([_-]cn)?$/i.test(v.lang);
+  const zhCn = voices.filter(v => isMandarin(v));
+  const zhOther = voices.filter(v => /^zh/i.test(v.lang) && !isMandarin(v));
+  const zh = [...zhCn, ...zhOther];
   const en = voices.filter(v => /^en/i.test(v.lang));
-  const mark = (n) => /online|natural|neural/i.test(n) ? ' ★' : '';
+  const mark = (v) => /online|natural|neural/i.test(v.name) ? ' ★' : (!isMandarin(v) ? '（非普通话）' : '');
   const zhSel = $('#voiceZh'), enSel = $('#voiceEn');
-  zhSel.innerHTML = zh.length ? zh.map(v => `<option value="${v.name}">${v.name}${mark(v.name)}</option>`).join('') : '<option value="">（无中文语音）</option>';
-  enSel.innerHTML = en.length ? en.map(v => `<option value="${v.name}">${v.name}${mark(v.name)}</option>`).join('') : '<option value="">（无英文语音）</option>';
+  zhSel.innerHTML = zh.length ? zh.map(v => `<option value="${v.name}">${v.name}${mark(v)}</option>`).join('') : '<option value="">（无中文语音）</option>';
+  enSel.innerHTML = en.length ? en.map(v => `<option value="${v.name}">${v.name}${mark(v)}</option>`).join('') : '<option value="">（无英文语音）</option>';
   if (state.ttsVoices.zh && zh.some(v => v.name === state.ttsVoices.zh)) zhSel.value = state.ttsVoices.zh;
+  else if (zhCn.length) zhSel.value = zhCn[0].name; // 默认锁定普通话音色
   if (state.ttsVoices.en && en.some(v => v.name === state.ttsVoices.en)) enSel.value = state.ttsVoices.en;
-  $('#voiceHint').textContent = en.length
-    ? (en.some(v => /online|natural|neural/i.test(v.name)) ? '已检测到在线自然音色（★），选中它朗读效果最好。' : '提示：在 Edge 中打开本页可使用微软在线自然音色（★）。')
-    : '未检测到英文语音：请改用 Edge 打开本页，或在 Windows 设置 → 时间和语言 → 语音 中添加英文语音包。';
+  const noCn = !zhCn.length && zhOther.length;
+  $('#voiceHint').textContent = noCn
+    ? '警告：未检测到中文普通话（zh-CN）音色，当前只有粤语等非普通话中文音色，朗读会带方言口音。请在系统设置 → 时间和语言 → 语音 中添加中文普通话语音包。'
+    : (en.length
+      ? (en.some(v => /online|natural|neural/i.test(v.name)) ? '已检测到在线自然音色（★），选中它朗读效果最好。' : '提示：在 Edge 中打开本页可使用微软在线自然音色（★）。')
+      : '未检测到英文语音：请改用 Edge 打开本页，或在 Windows 设置 → 时间和语言 → 语音 中添加英文语音包。');
 }
 
 function pickVoice(langName) {
   const voices = speechSynthesis.getVoices();
-  const zh = langName === '中文';
-  const list = voices.filter(v => v.lang.toLowerCase().startsWith(zh ? 'zh' : 'en'));
+  const isZh = langName === '中文';
+  // 中文优先取普通话（zh-CN）；没有普通话音色时才回退其他中文变体（如粤语 zh-HK）
+  const list = isZh
+    ? (() => {
+        const cn = voices.filter(v => /^zh([_-]cn)?$/i.test(v.lang));
+        return cn.length ? cn : voices.filter(v => /^zh/i.test(v.lang));
+      })()
+    : voices.filter(v => /^en/i.test(v.lang));
   if (!list.length) return null;
-  const saved = zh ? state.ttsVoices.zh : state.ttsVoices.en;
+  const saved = isZh ? state.ttsVoices.zh : state.ttsVoices.en;
   return list.find(v => v.name === saved)
     || list.find(v => /online|natural|neural/i.test(v.name))
-    || (zh ? list.find(v => /xiaoxiao|晓晓/i.test(v.name)) : null)
+    || (isZh ? list.find(v => /xiaoxiao|晓晓/i.test(v.name)) : null)
     || list[0];
 }
 
@@ -583,6 +597,10 @@ function browserSpeak(text, lang, role) {
   const token = speakToken;
   const isZh = lang === '中文';
   const voice = pickVoice(lang);
+  // 中文回退朗读时若只找到非普通话音色（如粤语 zh-HK），明确提示用户
+  if (isZh && voice && !/^zh([_-]cn)?$/i.test(voice.lang)) {
+    setStatus('提示：未找到中文普通话（zh-CN）音色，当前使用「' + voice.name + '」（可能是粤语发音）。建议在系统语音设置中添加普通话语音包。');
+  }
   const personality = $('#personality')?.value || '平和';
   let rate = 0.95, pitch = 1;
   if (role === 'doctor') { rate = 0.9; pitch = 0.95; }
