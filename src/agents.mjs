@@ -7,6 +7,7 @@ import {allDims, perfectScore, getPersona, getLevelAnchors} from './rubric.mjs';
 import {getScenario} from './scenarios.mjs';
 import * as msd from './msd.mjs';
 import {COUNTRIES, findCountry, PERSONALITIES, LITERACIES, RELIGIONS, DIETS, TABOOS} from './pools.mjs';
+import {doctorStylePrompt, patientPersonalityPrompt, religionProfilePrompt, dietProfilePrompt, tabooProfilePrompt} from './personas.mjs';
 
 // ─── 终止判断（修复版：正文 + 结尾 TERMINATE 均识别）───
 function isTerminate(text) {
@@ -125,6 +126,7 @@ async function makePatientInfo(env, {scenario, params}, signal) {
     name, gender, age, language, country: countryName,
     cultural_background: countryName,
     personality, health_literacy: literacy, religion, dietary, taboos,
+    companion: (params.companion || '').trim(), // 陪同者（SP-21~26 儿童老人案例）
     disease_info: {
       disease_type: disease,
       symptoms: userSymptoms.length ? userSymptoms : gen.symptoms.slice(0, 6),
@@ -150,7 +152,7 @@ function doctorSystem(state) {
   return `${roleText}
 用患者易于理解的话语表达方式进行沟通。
 请你表现得像一位真实的医务人员，直接输出你的回答或询问，而不要输出其它内容（如语气，下一步动作补充等）。
-你的输出中不应该有任何特殊符号如括号，破折号，冒号等。
+你的输出中不应该有任何特殊符号如括号，破折号，冒号等。${doctorStylePrompt(state.settings.params)}
 话轮管理（硬性要求）：你每次发言只允许做一件事——要么只提出一个问题，要么只传达一条信息或医嘱。即使有多个问题或事项，也必须分多轮逐一提出，禁止在一次输出中连续追问多个问题。
 话轮长度：日常问诊与解释每次不超过三句（约 150 字）；给出诊断与治疗方案时可展开，但控制在五句以内，且不得在一次话轮中同时完成诊断+方案+医嘱多件事。
 当你想终止对话时，请直接输出 'TERMINATE'。
@@ -257,6 +259,14 @@ function patientView(state) {
 // 患者系统提示词（patientTurn 使用；buildPromptPreview 复用，占位字段由患者参数填充）
 function patientSystem(state, belief = '', diet = '', taboo = '') {
   const info = state.patientInfo;
+  // 人物画像档案注入：性格行为 + 宗教/饮食/禁忌行为表现 + 陪同者（需求方设定文档）
+  const personaExtras = [
+    patientPersonalityPrompt(info.personality),
+    religionProfilePrompt(info.religion),
+    dietProfilePrompt(info.dietary),
+    tabooProfilePrompt(info.taboos),
+    info.companion ? `陪同情况：${info.companion}。陪同者可能会替你补充信息或代你回答部分问题，请自然体现陪同者在场。` : '',
+  ].filter(Boolean).join('\n');
   return `你是一名叫 ${info.name} 的患者，来自${info.country}。
 你的母语是${info.language}。
 你的症状是：${info.disease_info.symptoms.join('、')}。
@@ -275,7 +285,8 @@ ${getScenario(state.settings.scenario).patientNote}
 只有在医生给出诊断和治疗方案，并解答了你的疑问后，你才能终止对话。
 如果你没有进一步的疑问，请你说明没有疑问并感谢医生，才能结束与医生的对话。
 当你想要终止对话时，请直接输出 'TERMINATE' 来结束对话。
-你的输出中不应该有任何特殊符号如括号，破折号，冒号等。`;
+你的输出中不应该有任何特殊符号如括号，破折号，冒号等。
+${personaExtras}`;
 }
 
 async function patientTurn(env, state, signal) {
@@ -1003,4 +1014,4 @@ function buildPromptPreview(scenarioId, interpreterType) {
   };
 }
 
-export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, buildPromptPreview, judgeSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady};
+export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady};

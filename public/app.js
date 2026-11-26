@@ -48,6 +48,13 @@ async function init() {
   // 下拉池
   $('#department').innerHTML = p.departments.map(d => `<option>${d}</option>`).join('');
   $('#doctorLanguage').innerHTML = p.doctorLanguages.map(d => `<option>${d}</option>`).join('');
+  // 医生风格与附加标签（人物设定文档）：风格带行为说明 tooltip，标签默认"不指定"
+  $('#doctorStyle').innerHTML = '<option value="">不指定（默认问诊风格）</option>' +
+    (p.doctorStyles || []).map(s => `<option value="${s.label}" title="${s.behavior}">${s.label}</option>`).join('');
+  for (const tag of p.doctorTags || []) {
+    const sel = $('#tag' + tag.key.slice(3)); // tagRate → #tagRate
+    if (sel) sel.innerHTML = '<option value="">不指定</option>' + tag.options.map(o => `<option>${o}</option>`).join('');
+  }
   $('#country').innerHTML = p.countries.map(c => `<option>${c.name}</option>`).join('');
   $('#language').innerHTML = p.languages.map(l => `<option>${l}</option>`).join('');
   $('#gender').innerHTML = p.genders.map(g => `<option>${g}</option>`).join('');
@@ -120,6 +127,7 @@ async function init() {
     $('#country').value = x.country;
     $('#language').value = x.language;
     $('#gender').value = x.gender;
+    if (x.name) $('#pname').value = x.name;
     $('#page').value = x.age;
     $('#personality').value = x.personality;
     $('#literacy').value = x.healthLiteracy;
@@ -128,7 +136,9 @@ async function init() {
     $('#taboos').value = x.taboos;
     $('#symptoms').value = x.symptoms;
     $('#history').value = x.history;
-    setStatus('已载入标准病人预设：' + x.label);
+    $('#companion').value = x.companion || ''; // 无陪同者的预设清空陈值
+    // 预设带医生风格时同步（SP 预设暂无此字段，仅情境预设可扩展）
+    setStatus('已载入预设：' + x.label + (x.companion ? '（含陪同者）' : ''));
   };
 
   $('#randomBtn').onclick = randomPatient;
@@ -316,6 +326,12 @@ function collectParams() {
     medicalHistory: $('#history').value.trim(),
     department: $('#department').value,
     doctorLanguage: $('#doctorLanguage').value,
+    companion: $('#companion') ? $('#companion').value.trim() : '',
+    doctorStyle: $('#doctorStyle') ? $('#doctorStyle').value : '',
+    tagRate: $('#tagRate') ? $('#tagRate').value : '',
+    tagTone: $('#tagTone') ? $('#tagTone').value : '',
+    tagTime: $('#tagTime') ? $('#tagTime').value : '',
+    tagInterrupt: $('#tagInterrupt') ? $('#tagInterrupt').value : '',
   };
 }
 

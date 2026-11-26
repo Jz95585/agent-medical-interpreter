@@ -45,6 +45,23 @@
       <label class="field">医生语言
         <select id="doctorLanguage"></select>
       </label>
+      <label class="field">医生风格（沟通行为人设，可留默认）
+        <select id="doctorStyle"></select>
+      </label>
+      <div class="grid2">
+        <label class="field">语速
+          <select id="tagRate"></select>
+        </label>
+        <label class="field">语气
+          <select id="tagTone"></select>
+        </label>
+        <label class="field">时间压力
+          <select id="tagTime"></select>
+        </label>
+        <label class="field">打断习惯
+          <select id="tagInterrupt"></select>
+        </label>
+      </div>
     </details>
 
     <details class="grp" open>
@@ -63,6 +80,9 @@
           <input id="page" type="number" min="1" max="100" placeholder="随机">
         </label>
       </div>
+      <label class="field">陪同者（如有，家属可代答补充）
+        <input id="companion" placeholder="如：母亲 Ana Santos（36岁）">
+      </label>
       <label class="field">性别
         <select id="gender"></select>
       </label>
@@ -243,6 +263,6 @@
   </aside>
 </main>
 
-<script src="app.js?v=20261120c"></script>
+<script src="app.js?v=20261126a"></script>
 </body>
 </html>

@@ -6,6 +6,7 @@
 import {err, callModel, parseJSON} from './llm.mjs';
 import {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, buildPromptPreview, tutorAnswer, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady} from './agents.mjs';
 import * as msd from './msd.mjs';
+import {DOCTOR_STYLES, DOCTOR_TAGS, SP_PRESETS} from './personas.mjs';
 import {listScenarios, getScenario} from './scenarios.mjs';
 import {listPersonas, allDims, getPersona, getStore, savePersona, resetStore} from './rubric.mjs';
 import {buildScriptDocx} from './docx.mjs';
@@ -750,8 +751,10 @@ async function route(request, env) {
         genders: GENDERS,
         departments: DEPARTMENTS,
         doctorLanguages: DOCTOR_LANGUAGES,
-        presets: PRESET_PATIENTS,
+        presets: [...SP_PRESETS, ...PRESET_PATIENTS], // 标准病人 SP-01~26 在前，情境预设在后
         diseaseDepartments: DISEASE_DEPARTMENT, // 疾病→推荐科室映射，前端联动
+        doctorStyles: DOCTOR_STYLES, // 医生沟通风格 D-A~D-H（前端下拉+提示词注入）
+        doctorTags: DOCTOR_TAGS, // 医生附加标签（语速/语气/时间压力/打断习惯）
       },
     });
   }
