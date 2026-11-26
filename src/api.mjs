@@ -144,6 +144,7 @@ function scoreReport(state) {
 }
 
 // 从对话日志提取逐句对照（原话 ↔ 译文），供人工评分使用；stage 区分诊前接入与主流程
+// intake 话轮的"原话"取任务卡/引荐词（log 条目上的 pairOriginal），避免错位成患者应答
 function buildPairs(state) {
   const pairs = [];
   let half = 0;
@@ -156,7 +157,7 @@ function buildPairs(state) {
         half,
         round: Math.ceil(half / 2),
         dir: e.dir,
-        original: lastOriginal,
+        original: e.pairOriginal || lastOriginal,
         translated: e.content,
         stage: e.stage || 'main',
       });
@@ -446,7 +447,7 @@ async function drillStep(env, body) {
     if (state.settings.scoringMode !== 'human') {
       score = await judgeTurn(env, state, pending.original, translation, undefined);
     }
-    state.log.push({role: 'interpreter', dir: 'to_patient', content: translation, stage: 'intake'});
+    state.log.push({role: 'interpreter', dir: 'to_patient', content: translation, stage: 'intake', pairOriginal: pending.original});
     result.score = score;
     state.intake = state.intake || {path: sess.intakePath};
 

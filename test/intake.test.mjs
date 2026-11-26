@@ -106,6 +106,7 @@ test('模式3 direct 路径：开场为接入任务，完成后医生入场', as
   assert.equal(df.stopped, 'user_abort');
   assert.ok(Array.isArray(df.pairs) && df.pairs.length >= 1, '应产出逐句对照');
   assert.ok(df.pairs.some(p => p.stage === 'intake'), '对照应标注诊前接入话轮');
+  assert.ok(df.pairs.some(p => p.stage === 'intake' && p.original.includes('诊前接入任务')), 'intake 对照的原话应为任务卡而非患者应答');
   if (df.saved) fs.rmSync(path.join(root, 'output', df.saved), {force: true});
 });
 

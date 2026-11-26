@@ -684,7 +684,7 @@ ${askBlock}${scenarioLine}`;
     if (!turnTooLong(retry) || retry.length < reply.length) reply = retry;
   }
   const content = reply.trim();
-  state.log.push({role: 'interpreter', dir: 'to_patient', content, stage: 'intake'});
+  state.log.push({role: 'interpreter', dir: 'to_patient', content, stage: 'intake', pairOriginal: reception || intakeOpenTask()});
   return {role: 'interpreter', dir: 'to_patient', content};
 }
 
@@ -700,7 +700,7 @@ async function interpreterPrinciplesTurn(env, state, signal) {
   const reply = await callWithLangCheck(env, sys, prompt, pl,
     {max: 400, temperature: 0.5, tag: 'intake_principles', signal}, signal);
   const content = reply.trim();
-  state.log.push({role: 'interpreter', dir: 'to_patient', content, stage: 'intake'});
+  state.log.push({role: 'interpreter', dir: 'to_patient', content, stage: 'intake', pairOriginal: intakePrinciplesTask()});
   return {role: 'interpreter', dir: 'to_patient', content};
 }
 

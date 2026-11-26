@@ -840,6 +840,8 @@ async function submitTranslation() {
     if (data.reply) {
       // 诊前接入中患者的应答（与医生开场同批返回时，先画患者气泡）
       bubble('#patientCol', `患者 · 诊前接入`, data.reply.text, '', data.reply.lang);
+      // 显性说明：诊前应答属患者与译员的接入沟通、不转达医生，无需翻译——避免被误读为"跳过译员"
+      setStatus('诊前接入完成：患者应答无需翻译（诊前对话不转达医生），已进入问诊环节，请翻译医生的话。');
     }
     if (data.next) {
       if (data.next.speaker === 'task') {
