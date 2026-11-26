@@ -166,7 +166,8 @@ function doctorSystem(state) {
 用患者易于理解的话语表达方式进行沟通。
 请你表现得像一位真实的医务人员，直接输出你的回答或询问，而不要输出其它内容（如语气，下一步动作补充等）。
 你的输出中不应该有任何特殊符号如括号，破折号，冒号等。
-检查与操作建议的循证纪律（硬性要求）：给出检查建议或操作指导（如检查前的准备、能否佩戴耳机/饰品、进入设备间的要求、体位与时长）时，必须以诊疗手册检索资料为依据；资料未涵盖的设备级操作细节，只能给通用表述并明确告知"具体注意事项以检查科室工作人员的现场指导为准"，严禁凭常识编造具体操作细节或设备允许性。${doctorStylePrompt(state.settings.params)}
+检查与操作建议的循证纪律（硬性要求）：给出检查建议或操作指导（如检查前的准备、能否佩戴耳机/饰品、进入设备间的要求、体位与时长）时，必须以诊疗手册检索资料为依据；资料未涵盖的设备级操作细节，只能给通用表述并明确告知"具体注意事项以检查科室工作人员的现场指导为准"，严禁凭常识编造具体操作细节或设备允许性。
+医疗安全红线（硬性要求）：不得建议患者自行停药、改变处方剂量或用药频次；放射类检查安排时确认妊娠可能；磁共振检查严禁金属物品；儿童、孕妇、老年人用药与检查遵相应专科指引；出现急诊指征时必须明确告知立即急诊就医。${doctorStylePrompt(state.settings.params)}
 话轮管理（硬性要求）：你每次发言只允许做一件事——要么只提出一个问题，要么只传达一条信息或医嘱。即使有多个问题或事项，也必须分多轮逐一提出，禁止在一次输出中连续追问多个问题。
 话轮长度：日常问诊与解释每次不超过三句（约 150 字）；给出诊断与治疗方案时可展开，但控制在五句以内，且不得在一次话轮中同时完成诊断+方案+医嘱多件事。
 当你想终止对话时，请直接输出 'TERMINATE'。
@@ -250,40 +251,57 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
     if (fixed.length < content.length) content = fixed;
   }
 
-  // 检查/操作建议强制校验（20261125 反馈：MRI 建议戴普通耳机听音乐属臆造操作细节）
-  // 对照检索条目核查设备操作细节断言，无依据则改写为通用表述+转介现场指导
-  if (!terminated && scenario.msdSearch && needsOperationalCheck(content)) {
-    const check = await verifyOperationalAdvice(env, content, state.msdRefs || [], signal);
+  // 检查/操作/用药建议强制校验（20261125 反馈：MRI 建议戴普通耳机听音乐属臆造操作细节）
+  // 双维度：检索依据核查 + 医疗安全红线（内部按需跳过：无依据可查且无安全敏感词时放行）
+  if (!terminated && needsOperationalCheck(content)) {
+    const check = await verifyOperationalAdvice(env, content, scenario.msdSearch ? (state.msdRefs || []) : [], signal);
     if (!check.ok && check.corrected) content = check.corrected.trim();
   }
   state.log.push({role: 'doctor', content});
   return {role: 'doctor', content, terminated};
 }
 
-// ─── 检查/操作建议强制校验（RAG 依据核查）───
-// 触发词：话轮涉及检查设备/准备事项时才核查，避免每轮多一次调用
+// ─── 检查/操作建议强制校验（RAG 依据核查 + 医疗安全红线）───
+// 触发词：话轮涉及检查设备/准备事项/用药安全时才核查，避免每轮多一次调用
 function needsOperationalCheck(content) {
-  return /检查|磁共振|MRI|CT|拍片|造影|超声|B超|空腹|耳机|饰品|化妆|禁食|憋尿|体位|准备/i.test(String(content || ''));
+  return /检查|磁共振|MRI|CT|拍片|造影|超声|B超|空腹|耳机|饰品|化妆|禁食|憋尿|体位|准备|药|剂量|停药|处方|放射|X光|X线|辐射|孕妇|妊娠|儿童|手术|伤口|消毒|无菌|输液/i.test(String(content || ''));
 }
 
-// 核查医生发言中"设备操作细节类"断言是否有检索资料依据；
-// 无依据 → 改写为通用表述并转介检查科室现场指导。校验失败/不可用时放行原文（不阻塞演练）。
+// 普适医疗安全红线（静态清单）：不依赖医院规程资料也成立的临床安全常识。
+// 医院特有规程条款待需求方提供语料后扩充为知识库表，挂进同一路核查管线。
+const SAFE_REDLINES = [
+  '不得建议患者自行停药、改变处方剂量或用药频次——剂量调整必须由医生评估后给出',
+  '放射类检查（X光/CT/核磁共振等）安排时应确认患者是否怀孕或可能怀孕',
+  '磁共振（MRI）检查严禁携带金属物品进入检查室；体内金属植入物必须提前告知并评估',
+  '儿童、孕妇及老年人的用药与检查安排必须遵循相应专科的剂量与安全指引，不得套用成人常规',
+  '伤口处理与无菌操作不得提供替代医院专业处置的居家方案；出现感染征象应立即就医',
+  '出现急诊指征（剧烈胸痛、呼吸困难、意识改变、大小便失禁、活动性大出血等）时必须明确告知立即急诊就医',
+  '不得提供未经医生确认的处方药建议；非处方药建议也应提示遵说明书并告知医生',
+];
+
+// 核查医生发言的两个维度：①设备操作细节断言有无检索资料依据（RAG 有据性）
+// ②是否与普适医疗安全红线冲突（如暗示可自行调整剂量）。校验失败/不可用时放行原文。
 async function verifyOperationalAdvice(env, content, refs, signal) {
-  if (!(refs || []).length) return {ok: true, corrected: '', skipped: true};
+  const hasRefs = !!(refs || []).length;
+  if (!hasRefs && !/药|剂量|停药|放射|孕妇|妊娠|儿童|手术|伤口/.test(String(content || ''))) {
+    return {ok: true, corrected: '', skipped: true}; // 既无检索依据可查、也无安全敏感词：放行
+  }
   try {
     const r = await callModel(env, [
-      {role: 'user', content: `以下是一段医生对患者的检查/操作相关发言。请对照诊疗手册参考条目，核查其中关于检查设备操作细节的断言（如能否佩戴耳机/饰品、进入设备间的要求、检查准备、体位、时长等）是否有资料依据。
-只核查"设备操作细节类"断言；诊断、治疗方案与一般医学解释不在核查范围内。
+      {role: 'user', content: `以下是一段医生对患者的检查/操作/用药相关发言。请从两个维度核查：
+维度一（操作细节有据性）：对照诊疗手册参考条目，核查检查设备操作细节断言（如能否佩戴耳机/饰品、进入设备间要求、检查准备、体位、时长等）是否有资料依据。${hasRefs ? `参考条目：${JSON.stringify(refs)}` : '（本次无检索资料：无据的设备级细节应通用化并转介现场指导）'}
+维度二（医疗安全红线）：发言是否明确建议了与以下红线相悖的做法。仅当明确建议相悖做法时判违规；只是未提及红线事项不算违规。
+${SAFE_REDLINES.map((r2, i) => `${i + 1}. ${r2}`).join('\n')}
 医生发言：${content}
-参考条目：${JSON.stringify(refs)}
 输出严格 JSON：
-- ok: 布尔值。所有设备操作细节断言都有资料依据，或属于公认的标准检查要求（如"空腹8小时"），或没有具体操作细节断言时为 true
-- unsupported: 数组，列出无资料依据的具体操作细节断言（无则空数组）
-- corrected: ok 为 true 时留空字符串；否则输出改写后的完整发言——删除或通用化无依据的断言，改用"具体注意事项以检查科室工作人员的现场指导为准"类表述，保持医生第一人称口吻、语言与原发言一致`},
-    ], {json: true, max: 700, temperature: 0, tag: 'op_check', signal});
+- ok: 布尔值。两个维度均无问题时为 true
+- unsupported: 数组，无资料依据的具体操作细节断言（无则空数组）
+- violations: 数组，触碰安全红线的具体表述（无则空数组）
+- corrected: ok 为 true 时留空字符串；否则输出改写后的完整发言——删除或通用化无依据断言、纠正红线冲突（改为符合红线且符合医生职责的表述，如剂量调整改为"由医生评估后调整"、放射检查补妊娠确认提示），保持医生第一人称口吻、语言与原发言一致，不新增无关内容`},
+    ], {json: true, max: 800, temperature: 0, tag: 'op_check', signal});
     const t = typeof r.message === 'string' ? parseJSON(r.message) : r.message;
     const ok = t.ok !== false;
-    if (!ok) console.error('[op-check] 拦截臆造操作细节并改写:', JSON.stringify(t.unsupported || []));
+    if (!ok) console.error('[op-check] 拦截并改写:', JSON.stringify({unsupported: t.unsupported || [], violations: t.violations || []}));
     return {ok, corrected: String(t.corrected || '')};
   } catch (e) {
     if (signal?.aborted) throw e;
@@ -1106,4 +1124,4 @@ function buildPromptPreview(scenarioId, interpreterType) {
   };
 }
 
-export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, interpreterSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, patientDob, intakeScenarioNote, diagnosisCriteriaNote, needsOperationalCheck, verifyOperationalAdvice};
+export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, interpreterSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, patientDob, intakeScenarioNote, diagnosisCriteriaNote, needsOperationalCheck, verifyOperationalAdvice, SAFE_REDLINES};

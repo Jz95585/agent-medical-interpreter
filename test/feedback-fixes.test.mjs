@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {patientDob, intakeScenarioNote, diagnosisCriteriaNote, patientSystem, doctorSystem, needsOperationalCheck, verifyOperationalAdvice} from '../src/agents.mjs';
+import {patientDob, intakeScenarioNote, diagnosisCriteriaNote, patientSystem, doctorSystem, needsOperationalCheck, verifyOperationalAdvice, SAFE_REDLINES} from '../src/agents.mjs';
 import {religionProfilePrompt, dietProfilePrompt, tabooProfilePrompt} from '../src/personas.mjs';
 import {buildScriptDocx} from '../src/docx.mjs';
 import {getScenario} from '../src/scenarios.mjs';
@@ -106,11 +106,19 @@ test('检查操作建议循证纪律与强制校验', t => {
   assert.ok(sys.includes('检查与操作建议的循证纪律'), '应包含循证纪律');
   assert.ok(sys.includes('严禁凭常识编造具体操作细节'), '应禁止臆造设备级细节');
   assert.ok(sys.includes('以检查科室工作人员的现场指导为准'), '无据时应转介现场指导');
+  assert.ok(sys.includes('医疗安全红线'), '应包含安全红线预防行');
 
-  // 触发词判定
+  // 触发词判定：扩展覆盖用药/放射/孕妇/手术等安全敏感话轮
   assert.equal(needsOperationalCheck('建议做一个磁共振检查看看神经受压情况'), true);
   assert.equal(needsOperationalCheck('检查前需要空腹八小时'), true);
+  assert.equal(needsOperationalCheck('这个药每天吃两次，不能自己加量'), true, '用药安全话轮应触发校验');
+  assert.equal(needsOperationalCheck('做个X光之前先确认一下有没有怀孕'), true);
   assert.equal(needsOperationalCheck('您好，请问哪里不舒服？'), false);
+
+  // 静态红线清单：普适临床安全常识
+  assert.ok(SAFE_REDLINES.length >= 6, '红线清单至少 6 条');
+  assert.ok(SAFE_REDLINES.some(r => r.includes('自行停药')), '应含自行停药红线');
+  assert.ok(SAFE_REDLINES.some(r => r.includes('金属')), '应含 MRI 金属红线');
 
   // 校验服务：干跑返回 ok=true 放行原文
   const refs = [{title: '腰椎间盘突出症', topic: '肌肉骨骼', subTopic: '颈背痛', content: '诊断依靠CT或MRI'}];
