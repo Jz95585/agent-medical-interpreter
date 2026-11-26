@@ -122,7 +122,7 @@ function buildScriptDocx(record) {
   ]));
   ps.push(para([
     {text: '患者小传：', bold: true},
-    {text: `${pi.name || ''}，${pi.gender || ''}，${pi.age || ''} 岁，来自${pi.country || ''}，母语${pi.language || ''}。性格${pi.personality || ''}，健康素养${pi.health_literacy || ''}，宗教信仰${pi.religion || '无特定信仰'}，饮食习惯${pi.dietary || '无特殊要求'}，文化禁忌${pi.taboos || '无特殊禁忌'}。`},
+    {text: `${pi.name || ''}，${pi.gender || ''}，${pi.age || ''} 岁，出生日期 ${pi.dob || '—'}，来自${pi.country || ''}，母语${pi.language || ''}。性格${pi.personality || ''}，健康素养${pi.health_literacy || ''}，宗教信仰${pi.religion || '无特定信仰'}，饮食习惯${pi.dietary || '无特殊要求'}，文化禁忌${pi.taboos || '无特殊禁忌'}。${pi.companion ? `陪同者：${pi.companion}。` : ''}`},
   ]));
   ps.push(para([
     {text: '主诉症状：', bold: true}, {text: (pi.disease_info?.symptoms || []).join('；') || '—'},
@@ -170,6 +170,8 @@ function buildScriptDocx(record) {
       ps.push(para([{text: `第 ${round} 轮 · ${dirLabel} · ${scoreParts.join(' · ')}`, bold: true, size: 22}], {before: 100, after: 40}));
       if (ai) {
         if (ai.comment) ps.push(para([{text: 'AI 总评：', bold: true, size: 20, color: '595959'}, {text: ai.comment, size: 20, color: '595959'}], {after: 20}));
+        if (ai.revision) ps.push(para([{text: '修改意见：', bold: true, size: 20, color: '595959'}, {text: ai.revision, size: 20, color: '595959'}], {after: 20}));
+        if (ai.polish) ps.push(para([{text: '润色建议：', bold: true, size: 20, color: '595959'}, {text: ai.polish, size: 20, color: '595959'}], {after: 20}));
         if (ai.key_point) ps.push(para([{text: 'AI 要点：', bold: true, size: 20, color: '595959'}, {text: ai.key_point, size: 20, color: '595959'}], {after: 40}));
       }
       if (hu) {

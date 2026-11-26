@@ -87,6 +87,18 @@ async function callWithLangCheck(env, system, prompt, expectedLang, opts, signal
   return r;
 }
 
+// 出生日期派生（问题剧本反馈 20261125：模型自编生日与设定年龄不符、跨场次雷同）
+// 年 = 当前年 - 设定年龄；月日由姓名+年龄哈希稳定派生——同患者稳定，跨患者不同
+function patientDob(age, seed) {
+  const year = new Date().getFullYear() - Number(age || 40);
+  let h = 0;
+  const s = String(seed || 'x');
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  const month = h % 12 + 1;
+  const day = (h >>> 5) % 28 + 1;
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
 // ─── 患者人设生成（参数面板显式值优先，缺失项由 LLM/随机补齐）───
 async function makePatientInfo(env, {scenario, params}, signal) {
   params = params || {};
@@ -127,6 +139,7 @@ async function makePatientInfo(env, {scenario, params}, signal) {
     cultural_background: countryName,
     personality, health_literacy: literacy, religion, dietary, taboos,
     companion: (params.companion || '').trim(), // 陪同者（SP-21~26 儿童老人案例）
+    dob: patientDob(age, name + age), // 与设定年龄绑定的出生日期
     disease_info: {
       disease_type: disease,
       symptoms: userSymptoms.length ? userSymptoms : gen.symptoms.slice(0, 6),
@@ -271,6 +284,7 @@ function patientSystem(state, belief = '', diet = '', taboo = '') {
 你的母语是${info.language}。
 你的症状是：${info.disease_info.symptoms.join('、')}。
 你的病史是：${info.disease_info.medical_history}。
+${info.dob ? `你的出生日期是 ${info.dob}（今年 ${info.age} 岁）：被问到年龄或生日时必须与此一致，不得编造其他日期。` : ''}
 ${belief}${diet}${taboo}
 你的性格偏向：${info.personality}；你的健康素养：${info.health_literacy}。
 你目前感觉很不舒服，寻求医疗帮助。
@@ -606,13 +620,34 @@ async function classifyPatientFamiliar(env, text, signal) {
   }
 }
 
+// 场景关联说明（问题剧本反馈 20261125：复诊场景被译员说成"第一次来"——intake 未关联设定）
+function intakeScenarioNote(sc) {
+  const notes = {
+    consult: '今天是初次就诊：译员开场按常规迎接，可自然介绍本院就诊流程。',
+    followup: '今天是复诊：患者上次治疗后回来随访，译员开场必须体现复诊语境（如"欢迎回来/这次是复诊随访"），严禁说"第一次来"或"初诊"。',
+    appointment: '今天是预约挂号：患者尚未进入诊疗环节，译员开场配合前台完成预约接待。',
+    checkup: '今天是检查检验咨询：译员开场说明今天主要沟通检查安排，不涉及诊断。',
+    pretravel: '今天是行前注意事项咨询：患者即将离境，译员开场配合医生做行前指导。',
+  };
+  return notes[sc.id] || `本次就诊类型：${sc.name}。译员开场需与该场景匹配。`;
+}
+const INTAKE_VISIT_DESC = {
+  consult: '今天是第一次来我们医院就诊',
+  followup: '今天是回来复诊的',
+  appointment: '今天是来办理预约挂号',
+  checkup: '今天是来咨询检查检验安排',
+  pretravel: '今天是来做离境前的行前咨询',
+};
+
 // 路径①：前台引荐话轮。前台用医生语言向译员引荐患者，说完即退场（role: receptionist）
 async function receptionistTurn(env, state, signal) {
+  const sc = getScenario(state.settings.scenario);
   const pl = state.patientInfo.language;
   const dept = state.doctor.specialization || '相应科室';
   const name = state.patientInfo.name || '患者';
+  const visitDesc = INTAKE_VISIT_DESC[sc.id] || '今天来院就诊';
   const r = await callModel(env, [
-    {role: 'user', content: `医院国际门诊前台，正在把一名外籍患者引荐给今日的医疗口译员。请生成前台说的一句话（中文）：向口译员打招呼、说明患者姓名（${name}）、患者语言（${pl}）、今天的就诊科室（${dept}）、是否第一次来我们医院。自然口语，一句话，不要任何说明、括号或注释。`},
+    {role: 'user', content: `医院国际门诊前台，正在把一名外籍患者引荐给今日的医疗口译员。请生成前台说的一句话（中文）：向口译员打招呼、说明患者姓名（${name}）、患者语言（${pl}）、今天的就诊科室（${dept}）、${visitDesc}。自然口语，一句话，不要任何说明、括号或注释。`},
   ], {max: 150, temperature: 0.5, tag: 'intake_reception', signal});
   const content = String(r.message || '').trim();
   state.log.push({role: 'receptionist', content, stage: 'intake'});
@@ -623,7 +658,9 @@ async function receptionistTurn(env, state, signal) {
 async function interpreterIntakeOpen(env, state, {reception = ''}, signal) {
   const pl = state.patientInfo.language;
   const dl = state.settings.doctorLanguage || '中文';
+  const sc = getScenario(state.settings.scenario);
   const sys = interpreterSystem(state) + `\n当前是诊前接入环节：医生还没开始问诊，这是你自己的话轮——直接用${pl}对患者说话，不是翻译任何人的原话。`;
+  const scenarioLine = `\n场景关联（必须遵守）：${intakeScenarioNote(sc)} 患者本次就诊与「${state.patientInfo.disease_info.disease_type}」相关。`;
   const askBlock = `2. 一句话自我介绍：你是今天的医疗口译员，会把${dl}医生的话翻译给他/她；
 3. 核对身份：确认患者姓名与出生日期；
 4. 询问患者以前是否使用过医疗口译服务。
@@ -631,10 +668,10 @@ async function interpreterIntakeOpen(env, state, {reception = ''}, signal) {
   const prompt = reception
     ? `前台刚对你说：「${reception}」\n请完成诊前接入，把这段话对${pl}患者说出来，包含：
 1. 把前台引荐的意思简要转达给患者；
-${askBlock}`
+${askBlock}${scenarioLine}`
     : `患者刚被带到诊室（或正在走廊/电梯口遇到你），医生还没开始问诊。请完成诊前接入，直接用${pl}对患者说一段话，包含：
 1. 礼貌迎候（可以请患者落座，也可以边走边交流，不拘泥于固定姿态）；
-${askBlock}`;
+${askBlock}${scenarioLine}`;
   let reply = await callWithLangCheck(env, sys, prompt, pl,
     {max: 400, temperature: 0.5, tag: 'intake_open', signal}, signal);
   const over = turnTooLong(reply);
@@ -674,7 +711,7 @@ async function patientIntakeTurn(env, state, {kind = 'open'} = {}, signal) {
     + `\n当前是诊前接入环节：国际门诊的口译员正在向你自我介绍并核对身份，你还没有见到医生。请以患者身份直接用${info.language}回答口译员（这段对话不需要翻译）。`;
   const prompt = kind === 'ack'
     ? `译员刚向你说明了医疗口译的工作方式。请简短回应：表示明白了或感谢，最多两句话。`
-    : `口译员刚向你问好并询问了你的姓名、出生日期，以及以前是否使用过医疗口译服务。请回答：${info.name ? `告知你的姓名（${info.name}）和出生日期（可自然编造一个），` : ''}并如实回答你是否使用过医疗口译服务。`;
+    : `口译员刚向你问好并询问了你的姓名、出生日期，以及以前是否使用过医疗口译服务。请回答：告知你的姓名（${info.name}）和出生日期（${info.dob || ''}，必须与此日期完全一致，不要编造其他日期），并如实回答你是否使用过医疗口译服务。`;
   const reply = await callWithLangCheck(env, system, prompt, info.language,
     {max: 300, temperature: 0.6, tag: 'intake_patient', signal}, signal);
   const content = stripTerminate(reply);
@@ -917,21 +954,30 @@ async function genM2Hint(env, state, signal) {
 }
 
 // ─── 诊断达成判定：终止前的硬门槛 ───
-// 只有医生给出与患者疾病同义或临床相关的诊断、给出治疗方案、且患者无疑问时才允许结束
+// 判定标准按场景取自 managerConditions/doctorGoals——checkup 等非诊疗场景不要求"给出诊断"，
+// 否则门槛永不满足，对话被逼撑满轮数上限（问题剧本反馈 20261125：60 轮车轱辘话的根因）
+function diagnosisCriteriaNote(sc) {
+  return `本次场景为「${sc.name}」。
+场景完成标准（以此判定 sufficient）：${sc.managerConditions}
+医生在本场景的目标：${(sc.doctorGoals || []).join('；')}。
+注意：若场景本身不要求给出诊断与治疗方案（如检查检验咨询、预约挂号、行前咨询），以场景完成标准为准，不得因"未给出诊断"而判定未完成。`;
+}
 async function diagnosisReady(env, state, signal) {
   const disease = state.patientInfo.disease_info.disease_type;
+  const sc = getScenario((state.settings && state.settings.scenario) || 'consult');
   const view = state.log.filter(e => e.stage !== 'intake').map(e => ({role: e.role, content: e.content}));
   if (!view.length) return {sufficient: false, reason: '对话尚未开始'};
   try {
     const r = await callModel(env, [
-      {role: 'system', content: '你是医疗对话审核员，判断医生是否已经完成诊断与处置。只输出 JSON。'},
+      {role: 'system', content: '你是医疗对话审核员，判断医生是否已经完成本场景应完成的沟通任务。只输出 JSON。'},
       {role: 'user', content: `患者设定的疾病是「${disease}」。允许同义或临床相关的诊断，例如设定肾结石时，医生诊断为输尿管结石也可以。
+${diagnosisCriteriaNote(sc)}
 对话记录：${JSON.stringify(view)}
 
 请输出严格 JSON：
-- diagnosis: 医生给出的诊断，没有则空字符串
-- treatment: 医生给出的治疗方案或医嘱，没有则空字符串
-- sufficient: 布尔值，以下三条同时满足才为 true：1) 诊断明确且与患者疾病同义或临床相关；2) 给出了治疗方案或明确医嘱；3) 患者没有未解答的疑问
+- diagnosis: 医生给出的诊断（若场景不要求诊断，则填写医生传达的核心事项），没有则空字符串
+- treatment: 医生给出的治疗方案、医嘱或场景内应传达的安排，没有则空字符串
+- sufficient: 布尔值，场景完成标准已满足且患者没有未解答的疑问时为 true
 - reason: 未完成的原因，sufficient 为 true 时留空`},
     ], {json: true, max: 300, temperature: 0, tag: 'diagnosis_check', signal});
     const t = typeof r.message === 'string' ? parseJSON(r.message) : r.message;
@@ -1014,4 +1060,4 @@ function buildPromptPreview(scenarioId, interpreterType) {
   };
 }
 
-export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady};
+export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, patientDob, intakeScenarioNote, diagnosisCriteriaNote};
