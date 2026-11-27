@@ -30,6 +30,7 @@
       <button class="modeTab active" data-mode="auto">模式1 · 智能体自动演练</button>
       <button class="modeTab" data-mode="doctor">模式2 · 我扮演医生</button>
       <button class="modeTab" data-mode="drill">模式3 · 我扮演译员</button>
+      <button class="modeTab" data-mode="library">剧本研练 · 标准剧本库</button>
     </div>
 
     <label class="field">场景
@@ -157,6 +158,18 @@
 
   <!-- 中：竖排对话时间线（按发言顺序流式排列，头像+角色标签区分说话人） -->
   <section class="stage chatStage">
+    <div id="libraryView" hidden>
+      <div class="libBar">
+        <select id="libScope"><option value="all">全部来源</option><option value="standard">标准剧本（正文本）</option><option value="favorites">用户收藏池</option></select>
+        <select id="libKind"><option value="">正负样本不限</option><option value="positive">正样本</option><option value="negative">负样本（对照）</option></select>
+        <input id="libDept" placeholder="按科室筛选（可留空）">
+        <button id="libRefresh" class="ghost">筛选刷新</button>
+        <button id="libDraw" class="ghost">🎲 随机分发一份</button>
+        <button id="libBack" class="ghost" hidden>← 返回列表</button>
+      </div>
+      <div id="libList" class="libList"></div>
+      <div id="libDetail" class="libDetail" hidden></div>
+    </div>
     <div class="chatHeads">
       <div class="colHead"><img class="avatar" id="doctorAvatar" src="av_doctor.svg" alt="医生头像"><span id="doctorRoleLabel">医生</span> · <span id="doctorLangLabel">中文</span></div>
       <div class="colHead"><img class="avatar" src="av_interpreter.svg" alt="口译员头像"><span id="personaLabel">职业医疗口译员</span> · <span id="langPair"></span></div>
@@ -263,6 +276,6 @@
   </aside>
 </main>
 
-<script src="app.js?v=20261126c"></script>
+<script src="app.js?v=20261127a"></script>
 </body>
 </html>

@@ -7,6 +7,7 @@ import {err, callModel, parseJSON} from './llm.mjs';
 import {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, buildPromptPreview, tutorAnswer, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady} from './agents.mjs';
 import * as msd from './msd.mjs';
 import {recordLessons, lessonsPromptBlock} from './lessons.mjs';
+import {listScripts, getScript, favoriteScript, drawScript} from './script-library.mjs';
 import {DOCTOR_STYLES, DOCTOR_TAGS, SP_PRESETS} from './personas.mjs';
 import {listScenarios, getScenario} from './scenarios.mjs';
 import {listPersonas, allDims, getPersona, getStore, savePersona, resetStore} from './rubric.mjs';
@@ -26,6 +27,7 @@ setInterval(() => {
 }, 600e3).unref();
 function touch(sess) { sess.touched = Date.now(); }
 const archive = new Map();  // 已完成演练的导出档案：exportId → record（保留最近 30 份）
+export {archive}; // 供剧本库收藏读取演练存档
 
 function archiveRecord(kind, state, extra) {
   const exportId = 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -736,6 +738,48 @@ async function route(request, env) {
     const disease = (url.searchParams.get('disease') || '').trim().slice(0, 60);
     if (!disease) return json({department: '', source: 'none'});
     return json(await matchDepartment(env, disease));
+  }
+
+  if (routeName === 'GET /api/scripts') {
+    // 标准剧本库 + 收藏池列表（可筛选：scope=standard|favorites|all，dept，kind=positive|negative）
+    const q = url.searchParams;
+    return json({scripts: listScripts({scope: q.get('scope') || 'all', dept: q.get('dept') || '', kind: q.get('kind') || ''})});
+  }
+
+  if (routeName === 'GET /api/scripts/draw') {
+    const q = url.searchParams;
+    return json(drawScript({scope: q.get('scope') || 'all', dept: q.get('dept') || '', kind: q.get('kind') || ''}));
+  }
+
+  {
+    const m = /^\/api\/scripts\/([^/]+)$/.exec(url.pathname);
+    if (m && request.method === 'GET') {
+      return json(getScript(decodeURIComponent(m[1])));
+    }
+  }
+
+  if (routeName === 'POST /api/scripts/favorite') {
+    // 用户收藏演练入库（B 类池）：同一存档重复收藏 = 收藏数 +1
+    const body = await request.json().catch(() => ({}));
+    return json(favoriteScript(String(body.exportId || ''), archive));
+  }
+
+  if (routeName === 'POST /api/score-line') {
+    // 剧本重放练习的逐句评分：原话 + 用户译文 → 现有量规评分（无会话状态）
+    const body = await request.json().catch(() => ({}));
+    const original = String(body.original || '').trim().slice(0, 800);
+    const translation = String(body.translation || '').trim().slice(0, 800);
+    if (!original || !translation) throw err('缺少原话或译文。');
+    const state = makeState({
+      mode: 'replay',
+      scenario: ['consult', 'followup', 'appointment', 'checkup', 'pretravel'].includes(body.scenario) ? body.scenario : 'consult',
+      interpreterType: listPersonas().some(p => p.id === body.interpreterType) ? body.interpreterType : 'professional',
+      params: {doctorLanguage: String(body.doctorLanguage || '中文').slice(0, 20)},
+      doctorLanguage: String(body.doctorLanguage || '中文').slice(0, 20),
+    });
+    state.patientInfo = {language: String(body.patientLanguage || '英文').slice(0, 20), disease_info: {disease_type: String(body.disease || '').slice(0, 60), symptoms: [], medical_history: ''}};
+    const score = await judgeTurn(env, state, original, translation, undefined);
+    return json({score});
   }
 
   if (routeName === 'GET /api/config') {

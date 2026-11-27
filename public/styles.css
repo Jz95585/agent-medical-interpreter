@@ -272,6 +272,38 @@ body {
 #askInput { margin-bottom: 6px; }
 .askBtn { opacity: .55; }
 .msg:hover .askBtn { opacity: 1; }
+
+/* 剧本研练 */
+#libraryView { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.libBar { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+.libBar select, .libBar input { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; }
+.libBar input { width: 170px; }
+.libList { overflow-y: auto; flex: 1; min-height: 0; }
+.libCard { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; background: #fff; }
+.libCard .libTitle { font-weight: 600; font-size: 13px; margin-bottom: 3px; }
+.libCard .libMeta { color: var(--muted); font-size: 11px; margin-bottom: 6px; }
+.libCard .libActions { display: flex; gap: 6px; }
+.libDetail { overflow-y: auto; flex: 1; min-height: 0; }
+.libHead { margin: 0 0 4px; font-size: 15px; }
+.libScopeTag { font-size: 11px; color: var(--muted); font-weight: 400; }
+.libReplayBar { margin: 8px 0; }
+.libAct { margin-bottom: 14px; }
+.libAct h4 { margin: 0 0 6px; font-size: 13px; color: var(--green); border-left: 3px solid var(--green); padding-left: 8px; }
+.libStage { color: var(--muted); font-size: 12px; font-style: italic; margin: 4px 0 4px 10px; }
+.libLine { margin: 5px 0; font-size: 13px; line-height: 1.55; padding: 4px 8px; border-radius: 6px; background: #fafbfc; }
+.libLine .libSpeaker { font-weight: 600; margin-right: 8px; color: var(--text); }
+.libLine .libSpeaker::after { content: '：'; }
+.libLine.interpreter { background: var(--green-soft); border: 1px solid var(--green); }
+.libLine.replayMine { background: #f6e7bd; }
+.replayBar { display: flex; gap: 8px; align-items: center; margin: 8px 0; flex-wrap: wrap; }
+.replayBar textarea { width: 100%; }
+.replayTask { border: 1px dashed #f2c94c; background: #fffbf0; border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+.replayScore { background: var(--green-soft); border-radius: 8px; padding: 6px 10px; font-size: 12px; margin: 6px 0; }
+.replayDone h3 { margin: 6px 0; }
+.replaySummary { max-height: 260px; overflow-y: auto; font-size: 12px; }
+.replayAns { margin-bottom: 6px; color: var(--text); }
+#favBtn { margin-left: 8px; }
+#favStatus { margin-left: 8px; }
 .report li { margin-bottom: 4px; line-height: 1.5; }
 
 @media (max-width: 1080px) {

@@ -169,9 +169,20 @@ async function init() {
       state.mode = tab.dataset.mode;
       $('#roundsField').style.display = state.mode === 'auto' ? '' : 'none';
       $('#scoringField').style.display = state.mode === 'drill' ? '' : 'none';
+      // 剧本研练模式：隐藏常规对话流与开始按钮，显示剧本库
+      setChatFlow(state.mode !== 'library');
+      $('#libraryView').hidden = state.mode !== 'library';
+      $('#startBtn').hidden = state.mode === 'library';
+      if (state.mode === 'library') { loadScriptList(); return; }
       resetStage();
     };
   });
+  // 剧本库事件
+  $('#libRefresh').onclick = () => loadScriptList();
+  $('#libBack').onclick = () => { $('#libDetail').hidden = true; $('#libDetail').innerHTML = ''; $('#libList').hidden = false; };
+  $('#libDraw').onclick = () => drawAndOpen();
+  $('#libScope').onchange = () => loadScriptList();
+  $('#libKind').onchange = () => loadScriptList();
   $('#submitBtn').onclick = submitTranslation;
   $('#askSend').onclick = sendAsk;
   $('#askClear').onclick = () => {
@@ -1135,7 +1146,24 @@ async function finishM2() {
 function showExport(exportId) {
   if (!exportId) return;
   state.lastExportId = exportId;
-  $('#exportRow').innerHTML = `<a href="/api/export/${exportId}" download>⬇ 下载剧本（docx）</a>`;
+  $('#exportRow').innerHTML = `<a href="/api/export/${exportId}" download>⬇ 下载剧本（docx）</a>` +
+    ` <button id="favBtn" class="ghost" title="收藏到剧本库（B 类池），可分发给其他用户复用">⭐ 收藏入库</button><span id="favStatus" class="desc"></span>`;
+  $('#favBtn').onclick = async () => {
+    $('#favBtn').disabled = true;
+    try {
+      const resp = await fetch('/api/scripts/favorite', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({exportId}),
+      });
+      const data = await resp.json();
+      if (!resp.ok) { $('#favStatus').textContent = '收藏失败：' + (data.error || resp.status); return; }
+      $('#favStatus').textContent = data.duplicated
+        ? `已再次收藏（当前 ${data.favorites} 次收藏）`
+        : '已收藏入库，可在「剧本研练」的用户收藏池中找到';
+    } finally {
+      $('#favBtn').disabled = false;
+    }
+  };
 }
 
 // ─── 量规编辑 ───
@@ -1337,8 +1365,165 @@ async function speechInput(btnId, inputSel) {
   setStatus('录音中…说完后点「停止」。');
 }
 
+// ─── 剧本研练：标准剧本库（A 类正文本）+ 用户收藏池（B 类）───
+const ROLE_LABELS = {patient: '患者', interpreter: '译员', doctor: '医生', nurse: '护士', family: '家属', reception: '导诊台', staff: '医护', other: '其他'};
+
+function setChatFlow(visible) {
+  for (const sel of ['.chatHeads', '#chatCol', '#alertBox', '#inputBox', '#inputBoxM2']) {
+    const el = $(sel);
+    if (el) el.style.display = visible ? '' : 'none';
+  }
+}
+
+function libFilters() {
+  const q = new URLSearchParams({scope: $('#libScope').value, kind: $('#libKind').value});
+  if ($('#libDept').value.trim()) q.set('dept', $('#libDept').value.trim());
+  return q;
+}
+
+async function loadScriptList() {
+  const list = $('#libList');
+  list.innerHTML = '<p class="empty">加载中…</p>';
+  $('#libDetail').hidden = true;
+  list.hidden = false;
+  $('#libBack').hidden = true;
+  try {
+    const resp = await fetch('/api/scripts?' + libFilters());
+    const data = await resp.json();
+    if (!resp.ok) { list.innerHTML = '<p class="empty">' + (data.error || resp.status) + '</p>'; return; }
+    if (!data.scripts.length) { list.innerHTML = '<p class="empty">没有符合条件的教学剧本。可在演练报告页点「⭐ 收藏入库」沉淀优质剧本。</p>'; return; }
+    list.innerHTML = data.scripts.map(s => `
+      <div class="libCard" data-id="${encodeURIComponent(s.id)}">
+        <div class="libTitle">${s.title}</div>
+        <div class="libMeta">${s.scope === 'favorite' ? '⭐ 用户收藏' : '📚 标准剧本'}${s.dept ? ' · ' + s.dept : ''} · ${s.kind === 'negative' ? '负样本（对照）' : '正样本'} · ${s.actCount} 幕 ${s.lineCount} 句 · 译员句 ${s.interpreterLines}${s.favorites > 1 ? ' · 收藏 ' + s.favorites + ' 次' : ''}</div>
+        <div class="libActions"><button class="ghost libRead">📖 阅读</button><button class="ghost libReplay" ${s.interpreterLines ? '' : 'disabled'}>🎙 重放练习</button></div>
+      </div>`).join('');
+    list.querySelectorAll('.libCard').forEach(card => {
+      const id = decodeURIComponent(card.dataset.id);
+      card.querySelector('.libRead').onclick = () => openScript(id, false);
+      card.querySelector('.libReplay').onclick = () => openScript(id, true);
+    });
+  } catch (e) {
+    list.innerHTML = '<p class="empty">加载失败：' + e.message + '</p>';
+  }
+}
+
+async function drawAndOpen() {
+  try {
+    const resp = await fetch('/api/scripts/draw?' + libFilters());
+    const data = await resp.json();
+    if (!resp.ok) { setStatus('分发失败：' + (data.error || resp.status)); return; }
+    openScript(data.id, false);
+    setStatus('已随机分发：' + data.title);
+  } catch (e) { setStatus('分发失败：' + e.message); }
+}
+
+async function openScript(id, replay) {
+  const resp = await fetch('/api/scripts/' + encodeURIComponent(id));
+  const sc = await resp.json();
+  if (!resp.ok) { setStatus('打开失败：' + (sc.error || resp.status)); return; }
+  state.libraryScript = sc;
+  $('#libList').hidden = true;
+  $('#libBack').hidden = false;
+  const detail = $('#libDetail');
+  detail.hidden = false;
+  // 标准剧本按幕组织；收藏剧本单幕平铺
+  const acts = sc.acts || [{title: sc.title || '剧本内容', lines: sc.lines || []}];
+  detail.innerHTML = `
+    <h3 class="libHead">${sc.title} <span class="libScopeTag">${sc.scope === 'favorite' ? '⭐ 用户收藏' : '📚 标准剧本（正文本）'}</span></h3>
+    <p class="desc">${sc.dept || ''}${sc.topic ? ' · ' + sc.topic : ''} · 共 ${acts.length} 幕 · 译员句 ${sc.interpreterLines}${sc.kind === 'negative' ? ' · 本篇为负样本，供正负对照学习' : ''}</p>
+    <div class="libReplayBar"><button id="replayBtn" class="primary" ${sc.interpreterLines ? '' : 'disabled'}>🎙 开始重放练习（译员句逐句翻译）</button><span class="desc">重放时：其他角色台词逐句展示，遇到译员台词由你翻译，提交后对照剧本原答案并按量规评分。</span></div>
+    <div id="libActs">${acts.map((a, i) => `
+      <div class="libAct"><h4>${a.title || ('第' + (i + 1) + '幕')}</h4>
+      ${a.lines.map(l => l.type === 'stage'
+        ? `<div class="libStage">${l.text}</div>`
+        : `<div class="libLine ${l.role}"><span class="libSpeaker">${l.speaker}${l.action ? `（${l.action}）` : ''}</span><span class="libText">${l.text}</span></div>`).join('')}
+      </div>`).join('')}
+    </div>`;
+  $('#replayBtn').onclick = () => startReplay(acts);
+  detail.scrollIntoView({behavior: 'smooth'});
+}
+
+// 重放练习：逐句推进；译员句处暂停等用户翻译，提交后评分+对照剧本答案
+function startReplay(acts) {
+  const lines = acts.flatMap(a => a.lines.filter(l => l.type === 'line'));
+  if (!lines.some(l => l.role === 'interpreter')) { setStatus('该剧本没有可练习的译员句。'); return; }
+  state.replay = {lines, idx: 0, answers: []};
+  renderReplay();
+}
+
+function renderReplay() {
+  const rp = state.replay;
+  const detail = $('#libDetail');
+  const done = rp.idx >= rp.lines.length;
+  const body = done
+    ? `<div class="replayDone"><h3>练习完成</h3><p>共翻译 ${rp.answers.filter(a => a.score).length} 句。关闭本页回到列表可开始新的练习。</p>
+       <div class="replaySummary">${rp.answers.map(a => `<div class="replayAns">原文：${a.original.slice(0, 80)}… → 你的译文：<b>${a.score ? a.score.percent + '/100' : '—'}</b> ${a.score && a.score.comment ? '· ' + a.score.comment.slice(0, 60) : ''}</div>`).join('')}</div></div>`
+    : rp.lines.slice(rp.idx, rp.idx + 1).map(l => {
+        if (l.role !== 'interpreter') {
+          return `<div class="libLine ${l.role}"><span class="libSpeaker">${l.speaker}${l.action ? `（${l.action}）` : ''}</span><span class="libText">${l.text}</span></div>
+            <div class="replayBar"><button id="replayNext" class="primary">下一句 ▶</button></div>`;
+        }
+        const prev = rp.lines.slice(0, rp.idx).reverse().find(x => x.role !== 'interpreter');
+        return `<div class="libStage">🎙 译员台词——请把上一句翻译出来再对照：</div>
+          <div class="replayTask"><div class="libSpeaker">${prev ? prev.speaker : ''}</div><div class="libText">${prev ? prev.text : '（无上文）'}</div></div>
+          <textarea id="replayInput" rows="3" placeholder="在此输入你的译文…"></textarea>
+          <div class="replayBar"><button id="replaySubmit" class="primary">提交译文</button><span class="desc">提交后显示剧本参考答案与 AI 评分</span></div>`;
+      }).join('');
+  detail.innerHTML = `<h3 class="libHead">重放练习 · ${state.libraryScript.title}</h3>
+    <p class="desc">进度：${Math.min(rp.idx + 1, rp.lines.length)} / ${rp.lines.length} 句</p>
+    <div id="replayBody">${body}</div>
+    <div class="replayBar"><button id="replayQuit" class="ghost">结束练习</button></div>`;
+  if (done) { /* 完成态无后续事件 */ }
+  else if (rp.lines[rp.idx].role !== 'interpreter') {
+    $('#replayNext').onclick = () => { rp.idx += 1; renderReplay(); };
+  } else {
+    $('#replaySubmit').onclick = () => submitReplayLine(rp.lines[rp.idx]);
+    $('#replayInput').focus();
+  }
+  $('#replayQuit').onclick = () => { state.replay = null; loadScriptList(); };
+  detail.scrollIntoView({behavior: 'smooth'});
+}
+
+async function submitReplayLine(line) {
+  const text = $('#replayInput').value.trim();
+  if (!text || state.replayBusy) return;
+  state.replayBusy = true;
+  $('#replaySubmit').disabled = true;
+  const rp = state.replay;
+  const prev = rp.lines.slice(0, rp.idx).reverse().find(x => x.role !== 'interpreter');
+  try {
+    const resp = await fetch('/api/score-line', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        original: prev ? prev.text : '',
+        translation: text,
+        scenario: 'consult', interpreterType: state.persona,
+        doctorLanguage: '中文', patientLanguage: '英文',
+        disease: state.libraryScript.topic || '',
+      }),
+    });
+    const data = await resp.json();
+    rp.answers.push({original: prev ? prev.text : '', translation: text, scriptAnswer: line.text, score: data.score || null});
+    // 展示：剧本参考答案 + 评分卡，然后推进
+    const body = $('#replayBody');
+    body.innerHTML = `
+      <div class="libLine interpreter"><span class="libSpeaker">${line.speaker}（剧本参考答案）</span><span class="libText">${line.text}</span></div>
+      <div class="libLine replayMine"><span class="libSpeaker">我的译文</span><span class="libText">${text}</span></div>
+      ${data.score ? `<div class="replayScore">AI 评分 <b>${data.score.percent}/100</b> ${data.score.comment ? '· ' + data.score.comment : ''}${data.score.revision ? '<br>修改意见：' + data.score.revision : ''}</div>` : ''}
+      <div class="replayBar"><button id="replayNext" class="primary">下一句 ▶</button></div>`;
+    $('#replayNext').onclick = () => { rp.idx += 1; renderReplay(); };
+  } catch (e) {
+    setStatus('评分失败：' + e.message);
+    $('#replaySubmit').disabled = false;
+  } finally {
+    state.replayBusy = false;
+  }
+}
+
 // ─── 启动 ───
 $('#startBtn').onclick = () => {
+  if (state.mode === 'library') return; // 剧本研练不走演练启动
   resetStage();
   $('#startBtn').disabled = true;
   $('#stopBtn').hidden = state.mode !== 'auto'; // 模式1 演练中显示"中止演练"
