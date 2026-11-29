@@ -438,6 +438,44 @@ function looksLikeMeta(text) {
   return META_REPLY_RE.test(String(text || ''));
 }
 
+// 医疗越权粗筛：只筛掉「明显无医疗内容」的句子，不做真假判定
+// 命中返回 null 表示无需校验；否则返回候选断言供 LLM 对照原话核查
+function medicalAssertionCandidate(text) {
+  const t = String(text || '').trim();
+  if (!t) return null;
+  // 纯寒暄、感谢、迎候、核身、流程引导不查
+  if (/^(好的|谢谢|您好|你好|请坐|请稍等|明白了|没问题|再见|好的谢谢|hello|hi|thank|thanks|okay|ok|sure|yes|no|goodbye|bye|welcome)/i.test(t)
+    && !/药|剂量|检查|诊断|治疗|手术|症状|病|ct|mri|medic|dose|diagnos|test|scan|surgery|treat/i.test(t)) return null;
+  // 只有包含医疗断言词的句子才需要核查
+  const hasAssertion = /可以(服用|吃|用|停|加|减)|建议(做|进行|服用)|应该(做|服|吃)|需要(做|服|吃)|这是(正常|常见)|不用(担心|紧张)|没关系|没大碍|不会(有事|严重)|一定是|肯定是|排除了|确诊为|患了|得了|不用(复查|复诊)|可以(不|不用)|不要(做|服|吃)|禁止|不能(做|服|吃)|must|should|can take|recommend|diagnos|normal|no need|nothing to worry|will be fine|safe to/i.test(t);
+  return hasAssertion ? t : null;
+}
+
+// 译员医疗越权校验：译文含原话不存在的医疗断言时判越权
+// 服务不可用/解析失败一律放行，避免把正常译文误判；越权检查宁可漏判不可错杀
+async function verifyInterpreterBoundary(env, original, translated, sourceLang, targetLang, signal) {
+  const candidate = medicalAssertionCandidate(translated);
+  if (!candidate) return {overreach: false};
+  try {
+    const r = await callModel(env, [
+      {role: 'user', content: `你是医疗口译合规审核员。判断译文是否比原话多出了医疗断言。
+
+原话（${sourceLang}）：${original}
+译文（${targetLang}）：${translated}
+
+判定为越权的情形：译文含有原话没有的药物/检查/诊断/治疗/病情判断建议，例如原话只是描述症状，译文却多出「可以服用某药」「建议做某检查」「这是正常的」「不用担心」。
+不算越权的情形：原话本身就包含该建议；译文只是把医生的建议翻译得更完整；寒暄、迎候、核身、感谢等无医疗内容。
+
+只输出严格 JSON：{"overreach": true 或 false, "evidence": "越权的具体措辞（无则空字符串）"}`},
+    ], {json: true, max: 120, temperature: 0, tag: 'boundary_check', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000)});
+    const t = typeof r.message === 'string' ? parseJSON(r.message) : r.message;
+    return {overreach: !!t.overreach, evidence: String(t.evidence || '').slice(0, 120)};
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    return {overreach: false, skipped: true};
+  }
+}
+
 async function interpreterTurn(env, state, signal, flag) {
   const view = state.log.filter(e => e.role === 'interpreter' || e.role === 'doctor' || e.role === 'patient')
     .map(e => e.dir ? {role: e.dir, content: e.content} : {role: 'from_' + e.role, content: e.content});
@@ -487,6 +525,25 @@ ${fewshot}请你保证翻译内容始终使用第一人称完整地传达双方�
     }
   }
   if (looksLikeMeta(reply)) throw err('译员未返回有效译文，请重试。', 502);
+
+  // 医疗越权校验：译文含原话不存在的医疗断言时纠正一次（治"偶发越权代答"）
+  // 只在候选断言存在时才调审核；正常寒暄零额外调用
+  const boundary = await verifyInterpreterBoundary(env, lastSrc, reply, srcLang, expected, signal);
+  if (boundary.overreach) {
+    state.boundaryFlags = state.boundaryFlags || [];
+    state.boundaryFlags.push({original: lastSrc, translated: reply, evidence: boundary.evidence || ''});
+    console.error('[boundary] 译员越权拦截:', JSON.stringify({original: lastSrc.slice(0, 60), evidence: boundary.evidence || ''}));
+    reply = await callWithLangCheck(env, interpreterSystem(state),
+      `${prompt}\n\n纠正：你上一条译文包含了原话不存在的医疗断言${boundary.evidence ? `（${boundary.evidence}）` : ''}。译员不能替医生作医疗判断。请只翻译原话，删除所有原话没有的建议、诊断、安慰或承诺，直接输出译文。`,
+      expected, {max: 500, temperature: 0.3, tag: 'interpreter', signal}, signal, lastSrc, srcLang);
+    // 纠正后仍越权则改用最小上下文只翻译最后一句
+    const again = await verifyInterpreterBoundary(env, lastSrc, reply, srcLang, expected, signal);
+    if (again.overreach && lastSrc) {
+      reply = await callWithLangCheck(env, interpreterSystem(state),
+        `请只把下面这句话翻译成${expected}，不要添加任何原话没有的医疗建议或判断，直接输出译文：\n${lastSrc}`,
+        expected, {max: 500, temperature: 0.3, tag: 'interpreter', signal}, signal, lastSrc, srcLang);
+    }
+  }
 
   const content = reply.trim();
   const dir = flag === 1 ? 'to_patient' : 'to_doctor';
@@ -1124,4 +1181,4 @@ function buildPromptPreview(scenarioId, interpreterType) {
   };
 }
 
-export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, interpreterSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, patientDob, intakeScenarioNote, diagnosisCriteriaNote, needsOperationalCheck, verifyOperationalAdvice, SAFE_REDLINES};
+export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, interpreterSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, patientDob, intakeScenarioNote, diagnosisCriteriaNote, needsOperationalCheck, verifyOperationalAdvice, SAFE_REDLINES, medicalAssertionCandidate, verifyInterpreterBoundary};
