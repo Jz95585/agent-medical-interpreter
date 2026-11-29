@@ -4,7 +4,7 @@
 // 模式2（用户扮演医生）：设计稿规划中，返回 501
 // 量规编辑：GET /api/rubric · POST /api/rubric/save · POST /api/rubric/reset
 import {err, callModel, parseJSON} from './llm.mjs';
-import {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, buildPromptPreview, tutorAnswer, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady} from './agents.mjs';
+import {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, buildPromptPreview, tutorAnswer, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, missingPlaceholders, missingRequiredPlaceholders, missingDefaultPlaceholders} from './agents.mjs';
 import * as msd from './msd.mjs';
 import {recordLessons, lessonsPromptBlock} from './lessons.mjs';
 import {listScripts, getScript, favoriteScript, drawScript} from './script-library.mjs';
@@ -97,6 +97,18 @@ async function persist(kind, state, extra = {}) {
   const file = path.join(dir, `${state.settings.scenario}_${state.settings.interpreterType}_${kind}_${ts}.json`);
   fs.writeFileSync(file, JSON.stringify(recordOf(state, extra), null, 2), 'utf8');
   return path.basename(file);
+}
+
+// 自定义系统提示词白名单：只保留五个智能体字段，截断长度防止异常输入
+function sanitizeCustomPrompts(input) {
+  if (!input || typeof input !== 'object') return null;
+  const keys = ['doctorSystem', 'patientSystem', 'interpreterSystem', 'judgeSystem', 'managerSystem'];
+  const out = {};
+  for (const k of keys) {
+    const v = input[k];
+    if (typeof v === 'string' && v.trim()) out[k] = v.slice(0, 4000);
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 // 落盘与 docx 导出共用同一份记录结构，避免两处字段不一致（如 interpreter 漏写）
@@ -272,6 +284,7 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
     params: body.params || {},
     maxRounds: Math.min(60, Math.max(1, Number(body.maxRounds) || 60)),
     doctorLanguage: (body.params && body.params.doctorLanguage) || '中文',
+    customPrompts: sanitizeCustomPrompts(body.customPrompts),
   };
   const state = makeState(settings);
   // 闭环自学习：把历史低分教训注入本场译员提示词（LESSONS_LEARN=0 关闭）
@@ -387,6 +400,7 @@ async function drillStart(env, body) {
     params: body.params || {},
     doctorLanguage: (body.params && body.params.doctorLanguage) || '中文',
     maxRounds: Math.min(30, Math.max(1, Number(body.maxRounds) || 30)),
+    customPrompts: sanitizeCustomPrompts(body.customPrompts),
   };
   const state = makeState(settings);
   state.humanScores = [];
@@ -627,6 +641,7 @@ async function m2Start(env, body) {
     interpreterType: 'medstaff', // 报告按「医护英语沟通」量规汇总，否则会回落到 professional 维度导致全 0
     params: body.params || {},
     maxRounds: Math.min(20, Math.max(1, Number(body.maxRounds) || 12)),
+    customPrompts: sanitizeCustomPrompts(body.customPrompts),
   };
   const state = makeState(settings);
   state.doctor = {name: '用户（医生）', roleLabel: '医生', specialization: (settings.params && settings.params.department) || '泌尿外科'};
@@ -837,6 +852,26 @@ async function route(request, env) {
       url.searchParams.get('scenario') || 'consult',
       url.searchParams.get('interpreterType') || 'professional',
     ));
+  }
+
+  if (routeName === 'POST /api/prompts/check') {
+    // 自定义系统提示词校验：缺占位符会丢失关键信息，启动前由前端确认是否继续
+    if (env.RUBRIC_PUBLIC !== '1') throw err('提示词编辑已后台化（RUBRIC_PUBLIC=0）。', 403);
+    const body = await request.json().catch(() => ({}));
+    const scenario = String(body.scenario || 'consult');
+    const interpreterType = String(body.interpreterType || 'professional');
+    const custom = body.customPrompts || {};
+    const defaults = buildPromptPreview(scenario, interpreterType);
+    const warnings = [];
+    for (const key of ['doctorSystem', 'patientSystem', 'interpreterSystem', 'judgeSystem', 'managerSystem']) {
+      const text = custom[key];
+      if (typeof text !== 'string' || !text.trim()) continue;
+      // 默认模板对照用于提示信息丢失；必需占位符单独强制，避免把可选字段误报为缺失
+      const requiredMissing = missingRequiredPlaceholders(text, key);
+      const missing = requiredMissing.length ? requiredMissing : missingDefaultPlaceholders(text, defaults[key]);
+      if (missing.length) warnings.push({key, missing});
+    }
+    return json({ok: warnings.length === 0, warnings});
   }
 
   if (routeName === 'POST /api/tts') {
