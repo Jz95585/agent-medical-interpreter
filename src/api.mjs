@@ -115,6 +115,7 @@ function recordOf(state, extra = {}) {
     consumerPlain: state.consumerPlain || '',
     teaching: state.teaching || null,
     sqlQueries: state.sqlQueries,
+    boundaryFlags: state.boundaryFlags || [],
     rounds: state.round,
     intake: state.intake || null, // 诊前接入记录：路径 + 患者是否熟悉口译
     ...extra,
