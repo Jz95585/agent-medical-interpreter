@@ -19,6 +19,8 @@ const state = {
   transcript: [],     // {role, dir, text} 三种模式共用的演练记录快照，供 AI 答疑上下文
   askTarget: null,    // {role, dir, text, translated, tag} 气泡 ❓ 定位的针对句
   askBusy: false,
+  customPrompts: {},  // 用户编辑的系统提示词模板（带【】占位符）
+  promptDefaults: null, // 当前场景+译员类型的默认提示词，用于恢复默认
 };
 
 // ─── 初始化 ───
@@ -259,6 +261,23 @@ async function init() {
     if (!state.autoSpeak) { speakQueueGen++; stopSpeakAll(); } // 关闭即停止当前朗读并清空队列
     renderAutoSpeak();
   };
+
+  // 自定义系统提示词：默认关闭；开启后可编辑，恢复默认回到原文
+  const toggle = $('#customPromptToggle');
+  toggle.onchange = () => {
+    if (toggle.checked) {
+      // 开启时先保存当前编辑内容（若有），再渲染为可编辑
+      renderPromptEditor();
+      showAlert('自定义提示词仅对本次演练生效。修改【】占位符可能丢失关键信息，启动前会提示。', 'warn');
+    } else {
+      renderPromptEditor();
+    }
+  };
+  $('#restorePrompts').onclick = () => {
+    state.customPrompts = {};
+    renderPromptEditor();
+    setStatus('已恢复默认系统提示词。');
+  };
 }
 
 function showPersonaNote() {
@@ -284,17 +303,51 @@ async function loadPrompts() {
     const resp = await fetch('/api/prompts?' + qs);
     const data = await resp.json();
     if (!resp.ok) { $('#promptBody').innerHTML = '<p class="empty">' + (data.error || resp.status) + '</p>'; return; }
-    const sec = (title, body) => `<div class="promptSec"><h4>${title}</h4><pre>${body}</pre></div>`;
-    $('#promptBody').innerHTML =
-      `<p class="desc">场景：${data.scenarioName} · 译员类型：${data.interpreterType}</p>` +
-      sec('医生/前台 · 系统提示词（含终止条件）', data.doctorSystem) +
-      sec('患者 · 系统提示词', data.patientSystem) +
-      sec('译员 · 系统提示词', data.interpreterSystem) +
-      sec('评判员 · 系统提示词（评分量规）', data.judgeSystem) +
-      sec('管理者 · 系统提示词（终止判定）', data.managerSystem);
+    state.promptDefaults = data;
+    renderPromptEditor();
   } catch (e) {
     $('#promptBody').innerHTML = '<p class="empty">加载失败：' + e.message + '</p>';
   }
+}
+
+const PROMPT_SECTIONS = [
+  ['doctorSystem', '医生/前台 · 系统提示词（含终止条件）'],
+  ['patientSystem', '患者 · 系统提示词'],
+  ['interpreterSystem', '译员 · 系统提示词'],
+  ['judgeSystem', '评判员 · 系统提示词（评分量规）'],
+  ['managerSystem', '管理者 · 系统提示词（终止判定）'],
+];
+
+function renderPromptEditor() {
+  const data = state.promptDefaults;
+  if (!data) return;
+  const custom = $('#customPromptToggle').checked;
+  $('#customPromptBar').hidden = !custom;
+  $('#promptBody').innerHTML =
+    `<p class="desc">场景：${data.scenarioName} · 译员类型：${data.interpreterType}</p>` +
+    PROMPT_SECTIONS.map(([key, title]) => {
+      const text = custom && state.customPrompts[key] != null ? state.customPrompts[key] : data[key];
+      return `<div class="promptSec"><h4>${title}</h4>` +
+        (custom
+          ? `<textarea class="promptEdit" data-key="${key}" rows="10">${text}</textarea>`
+          : `<pre>${text}</pre>`) +
+        `</div>`;
+    }).join('');
+  if (custom) {
+    document.querySelectorAll('.promptEdit').forEach(el => {
+      el.oninput = () => { state.customPrompts[el.dataset.key] = el.value; };
+    });
+  }
+}
+
+function collectCustomPrompts() {
+  if (!$('#customPromptToggle')?.checked) return null;
+  const out = {};
+  for (const [key] of PROMPT_SECTIONS) {
+    const v = state.customPrompts[key];
+    if (typeof v === 'string' && v.trim()) out[key] = v;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 // ─── 患者随机生成 ───
@@ -702,6 +755,7 @@ async function startAuto() {
     interpreterType: state.persona,
     params: collectParams(),
     maxRounds: Number($('#maxRounds').value) || 4,
+    customPrompts: collectCustomPrompts(),
   };
   const resp = await fetch('/api/auto', {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
@@ -793,7 +847,7 @@ async function startDrill() {
   state.drillScoring = scoringMode;
   const resp = await fetch('/api/drill/start', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({scenario: $('#scenario').value, interpreterType: state.persona, scoringMode, params: collectParams()}),
+    body: JSON.stringify({scenario: $('#scenario').value, interpreterType: state.persona, scoringMode, params: collectParams(), customPrompts: collectCustomPrompts()}),
   });
   const data = await resp.json();
   if (!resp.ok) { const m = friendlyError(data.error || ('HTTP ' + resp.status)); setStatus('出错：' + m); showAlert('出错：' + m); return; }
@@ -1051,7 +1105,7 @@ async function startM2() {
   clearCols();
   const resp = await fetch('/api/m2/start', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({scenario: $('#scenario').value, params: collectParams()}),
+    body: JSON.stringify({scenario: $('#scenario').value, params: collectParams(), customPrompts: collectCustomPrompts()}),
   });
   const data = await resp.json();
   if (!resp.ok) { const m = friendlyError(data.error || ('HTTP ' + resp.status)); setStatus('出错：' + m); showAlert('出错：' + m); return; }
@@ -1522,8 +1576,30 @@ async function submitReplayLine(line) {
 }
 
 // ─── 启动 ───
-$('#startBtn').onclick = () => {
+// 自定义提示词启动前校验：缺占位符时明确列出，由用户确认是否继续
+async function confirmCustomPrompts() {
+  const custom = collectCustomPrompts();
+  if (!custom) return true;
+  const resp = await fetch('/api/prompts/check', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({scenario: $('#scenario').value, interpreterType: state.persona, customPrompts: custom}),
+  });
+  const data = await resp.json();
+  if (!resp.ok) return true; // 校验接口不可用不阻断演练
+  if (data.ok) return true;
+  const lines = data.warnings.map(w => {
+    const name = PROMPT_SECTIONS.find(s => s[0] === w.key)?.[1] || w.key;
+    return `${name}：缺少 ${w.missing.join('、')}`;
+  }).join('\n');
+  return window.confirm('自定义系统提示词缺少以下占位符，可能丢失关键信息：\n\n' + lines + '\n\n是否仍要继续演练？');
+}
+
+$('#startBtn').onclick = async () => {
   if (state.mode === 'library') return; // 剧本研练不走演练启动
+  if (!(await confirmCustomPrompts())) {
+    setStatus('已取消：请先补全占位符，或点击「恢复默认提示词」。');
+    return;
+  }
   resetStage();
   $('#startBtn').disabled = true;
   $('#stopBtn').hidden = state.mode !== 'auto'; // 模式1 演练中显示"中止演练"

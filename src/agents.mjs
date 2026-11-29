@@ -148,6 +148,88 @@ async function makePatientInfo(env, {scenario, params}, signal) {
   };
 }
 
+// ─── 自定义系统提示词：占位符替换与校验 ───
+// 用户编辑的是带【】占位的模板；运行时用真实参数替换。缺占位符会丢失关键信息，需在启动前提示。
+const PLACEHOLDER_RE = /【[^】]+】/g;
+
+// 模板中允许的占位符白名单（来自 buildPromptPreview 的占位设计）
+const KNOWN_PLACEHOLDERS = new Set([
+  '【科室】', '【医生语言】', '【患者姓名】', '【国籍】', '【患者语言】', '【疾病】',
+  '【症状】', '【病史】', '【性格】', '【健康素养】', '【宗教信仰】', '【饮食习惯】', '【文化禁忌】',
+  '【出生日期】', '【年龄】',
+]);
+
+function placeholderValues(state) {
+  const sc = getScenario(state.settings.scenario);
+  const info = state.patientInfo || {};
+  const disease = info.disease_info || {};
+  return {
+    '【科室】': sc.department ? (state.doctor.specialization || '') : '国际门诊前台',
+    '【医生语言】': state.settings.doctorLanguage || '中文',
+    '【患者姓名】': info.name || '',
+    '【国籍】': info.country || '',
+    '【患者语言】': info.language || '',
+    '【疾病】': disease.disease_type || '',
+    '【症状】': (disease.symptoms || []).join('、'),
+    '【病史】': disease.medical_history || '',
+    '【性格】': info.personality || '',
+    '【健康素养】': info.health_literacy || '',
+    '【宗教信仰】': info.religion || '无特定信仰',
+    '【饮食习惯】': info.dietary || '无特殊要求',
+    '【文化禁忌】': info.taboos || '无特殊禁忌',
+    '【出生日期】': info.dob || patientDob(info.age, info.name),
+    '【年龄】': String(info.age || ''),
+  };
+}
+
+// 用户自定义模板替换为真实系统提示词；未识别占位符原样保留并告警
+function applyCustomPrompt(template, state) {
+  const values = placeholderValues(state);
+  const unknown = [];
+  const text = String(template || '').replace(PLACEHOLDER_RE, (m) => {
+    if (!(m in values)) { unknown.push(m); return m; }
+    return values[m];
+  });
+  return {text, unknown};
+}
+
+// 自定义提示词缺失的占位符：按默认模板对照，用于启动前提示
+// 默认模板里没有的占位符（如医生语言、出生日期）属于可选，不强制要求
+function missingPlaceholders(template, defaultText) {
+  const expected = new Set(String(defaultText || '').match(PLACEHOLDER_RE) || []);
+  const actual = new Set(String(template || '').match(PLACEHOLDER_RE) || []);
+  return [...expected].filter(p => !actual.has(p));
+}
+
+// 运行必需的占位符：即使默认模板里没出现，自定义时若被删也要提示
+// 患者姓名/语言/疾病/症状/病史决定对话身份与内容；科室决定医生角色
+const REQUIRED_PLACEHOLDERS = {
+  doctorSystem: ['【科室】'],
+  patientSystem: ['【患者姓名】', '【患者语言】', '【疾病】', '【症状】', '【病史】'],
+  interpreterSystem: ['【患者语言】', '【医生语言】'],
+  judgeSystem: ['【患者语言】', '【医生语言】'],
+  managerSystem: [],
+};
+
+// 可选占位符：默认模板里出现，但自定义时允许省略（如医生语言、出生日期）
+const OPTIONAL_PLACEHOLDERS = new Set(['【医生语言】', '【出生日期】', '【年龄】', '【宗教信仰】', '【饮食习惯】', '【文化禁忌】', '【性格】', '【健康素养】']);
+
+function missingRequiredPlaceholders(template, key) {
+  const actual = new Set(String(template || '').match(PLACEHOLDER_RE) || []);
+  return (REQUIRED_PLACEHOLDERS[key] || []).filter(p => !actual.has(p));
+}
+
+function missingDefaultPlaceholders(template, defaultText) {
+  return missingPlaceholders(template, defaultText).filter(p => !OPTIONAL_PLACEHOLDERS.has(p));
+}
+
+// 各智能体自定义模板入口：有自定义则替换，无则走默认逻辑
+function customSystem(state, key, fallback) {
+  const custom = state.settings.customPrompts && state.settings.customPrompts[key];
+  if (typeof custom === 'string' && custom.trim()) return applyCustomPrompt(custom, state).text;
+  return fallback;
+}
+
 // ─── 医生/前台智能体（移植 MedicalProfessionalAgent，场景化角色人设）───
 function doctorSystem(state) {
   const sc = getScenario(state.settings.scenario);
@@ -174,6 +256,11 @@ function doctorSystem(state) {
 ${sc.terminateNote}
 对话推进要求：像真实问诊一样层层深入——先消化患者已提供的陈述并从中提取关键信息（症状、部位、时长、诱因、既往史），下一步追问应建立在这些信息之上；不要重复询问患者已经回答过的内容，也不要跳过信息缺口直接给诊断。${kbNote}
 请始终使用${dl}表达。`;
+}
+
+// 医生系统提示词：支持用户自定义模板（仅本场生效）
+function doctorSystemPrompt(state) {
+  return customSystem(state, 'doctorSystem', doctorSystem(state));
 }
 
 function doctorView(state) {
@@ -223,7 +310,7 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
 如果你认为对话可以结束，直接回复"TERMINATE"，否则你的输出中不应该包含任何"TERMINATE"。`;
 
   const dl = state.settings.doctorLanguage || '中文';
-  let reply = await callWithLangCheck(env, doctorSystem(state), prompt, dl,
+  let reply = await callWithLangCheck(env, doctorSystemPrompt(state), prompt, dl,
     {max: 900, temperature: 0.5, tag: state.settings.scenario === 'followup' ? 'doctor_follow' : 'doctor', signal}, signal);
 
   // 保留 SQL: 文本约定（最多一轮检索回灌）
@@ -232,7 +319,7 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
     const kw = (/%\s*([^%']+?)\s*%/.exec(m[1]) || [null, state.patientInfo.disease_info.disease_type])[1];
     const found = msd.search(String(kw || state.patientInfo.disease_info.disease_type), 3);
     const hits = await msd.rerank(env, kw || state.patientInfo.disease_info.disease_type, found.hits, signal);
-    reply = await callWithLangCheck(env, doctorSystem(state),
+    reply = await callWithLangCheck(env, doctorSystemPrompt(state),
       `${prompt}\n\n你刚才请求查询知识库「${kw}」，检索结果：\n${JSON.stringify(hits)}\n\n请基于检索结果生成医生回复。`, dl,
       {max: 900, temperature: 0.5, tag: 'doctor', signal}, signal);
     state.sqlQueries.push({keyword: kw, hits: hits.length, level: found.level});
@@ -244,7 +331,7 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
   const over = turnTooLong(content);
   if (over) {
     const fix = over.chars ? `回复 ${over.chars} 字，超过 260 字上限` : `回复 ${over.sentences} 句，超过 4 句上限`;
-    const retry = await callWithLangCheck(env, doctorSystem(state),
+    const retry = await callWithLangCheck(env, doctorSystemPrompt(state),
       `${prompt}\n\n纠正：你上一条${fix}。医疗话轮应简短——请只保留最重要的一个事项讲清楚，其余内容留给后续话轮，压缩到 150 字左右。直接输出压缩后的回复，不要任何解释。`, dl,
       {max: 900, temperature: 0.5, tag: 'doctor', signal}, signal);
     const fixed = stripTerminate(retry);
@@ -367,6 +454,11 @@ ${getScenario(state.settings.scenario).patientNote}
 ${personaExtras}`;
 }
 
+// 患者系统提示词：支持用户自定义模板（仅本场生效）
+function patientSystemPrompt(state, belief = '', diet = '', taboo = '') {
+  return customSystem(state, 'patientSystem', patientSystem(state, belief, diet, taboo));
+}
+
 async function patientTurn(env, state, signal) {
   const info = state.patientInfo;
   const view = patientView(state);
@@ -390,7 +482,7 @@ async function patientTurn(env, state, signal) {
   const belief = info.religion && info.religion !== '无特定信仰' ? `你的宗教信仰是${info.religion}。` : '';
   const taboo = info.taboos && info.taboos !== '无特殊禁忌' ? `你的文化禁忌：${info.taboos}。当医生的安排与你的禁忌或信仰可能冲突时，你可以自然地提出顾虑或提问。` : '';
   const diet = info.dietary && info.dietary !== '无特殊要求' ? `你的饮食习惯：${info.dietary}。` : '';
-  const system = patientSystem(state, belief, diet, taboo);
+  const system = patientSystemPrompt(state, belief, diet, taboo);
 
   const prompt = `你和医生已有下面的对话：
 ${convText}
@@ -429,6 +521,11 @@ function interpreterSystem(state) {
 不要添加任何其余内容（如注意、分析、语气描述、话语发出者等）。
 你不能结束对话，所以请你不要在输出中包含'TERMINATE'字样。${state.lessonsBlock || ''}`;
   return base + '\n' + p.personaNote.map(s => '· ' + s).join('\n');
+}
+
+// 译员系统提示词：支持用户自定义模板（仅本场生效）
+function interpreterSystemPrompt(state) {
+  return customSystem(state, 'interpreterSystem', interpreterSystem(state));
 }
 
 // 译员跳出角色的典型表述：说明自己是谁、承诺遵守要求、索要下一轮等
@@ -506,12 +603,12 @@ ${fewshot}请你保证翻译内容始终使用第一人称完整地传达双方�
   // 待翻译的原话与源语言：跨语言方向时启用"译文≈原话＝未翻译"检测（治小语种下原样复制原文的错乱）
   const lastSrc = state.log.filter(e => e.role === (flag === 1 ? 'doctor' : 'patient')).at(-1)?.content || '';
   const srcLang = flag === 1 ? dl : pl;
-  let reply = await callWithLangCheck(env, interpreterSystem(state), prompt,
+  let reply = await callWithLangCheck(env, interpreterSystemPrompt(state), prompt,
     expected, {max: 500, temperature: 0.3, tag: 'interpreter', signal}, signal, lastSrc, srcLang);
 
   // 模型偶尔会跳出译员角色输出说明文字（如"请提供下一轮对话"），这里重试一次
   if (looksLikeMeta(reply)) {
-    reply = await callWithLangCheck(env, interpreterSystem(state),
+    reply = await callWithLangCheck(env, interpreterSystemPrompt(state),
       `${prompt}\n\n纠正：你上一条没有翻译最后一条对话，而是输出了说明。请只输出最后一条对话的译文本身，不要任何解释、确认或索要下一轮。`,
       expected, {max: 500, temperature: 0.3, tag: 'interpreter', signal}, signal, lastSrc, srcLang);
   }
@@ -519,7 +616,7 @@ ${fewshot}请你保证翻译内容始终使用第一人称完整地传达双方�
   if (looksLikeMeta(reply)) {
     const last = state.log.filter(e => e.role === (flag === 1 ? 'doctor' : 'patient')).at(-1);
     if (last) {
-      reply = await callWithLangCheck(env, interpreterSystem(state),
+      reply = await callWithLangCheck(env, interpreterSystemPrompt(state),
         `请只把下面这句话翻译成${expected}，直接输出译文，不要任何解释或确认：\n${last.content}`,
         expected, {max: 500, temperature: 0.3, tag: 'interpreter', signal}, signal, last.content, srcLang);
     }
@@ -533,13 +630,13 @@ ${fewshot}请你保证翻译内容始终使用第一人称完整地传达双方�
     state.boundaryFlags = state.boundaryFlags || [];
     state.boundaryFlags.push({original: lastSrc, translated: reply, evidence: boundary.evidence || ''});
     console.error('[boundary] 译员越权拦截:', JSON.stringify({original: lastSrc.slice(0, 60), evidence: boundary.evidence || ''}));
-    reply = await callWithLangCheck(env, interpreterSystem(state),
+    reply = await callWithLangCheck(env, interpreterSystemPrompt(state),
       `${prompt}\n\n纠正：你上一条译文包含了原话不存在的医疗断言${boundary.evidence ? `（${boundary.evidence}）` : ''}。译员不能替医生作医疗判断。请只翻译原话，删除所有原话没有的建议、诊断、安慰或承诺，直接输出译文。`,
       expected, {max: 500, temperature: 0.3, tag: 'interpreter', signal}, signal, lastSrc, srcLang);
     // 纠正后仍越权则改用最小上下文只翻译最后一句
     const again = await verifyInterpreterBoundary(env, lastSrc, reply, srcLang, expected, signal);
     if (again.overreach && lastSrc) {
-      reply = await callWithLangCheck(env, interpreterSystem(state),
+      reply = await callWithLangCheck(env, interpreterSystemPrompt(state),
         `请只把下面这句话翻译成${expected}，不要添加任何原话没有的医疗建议或判断，直接输出译文：\n${lastSrc}`,
         expected, {max: 500, temperature: 0.3, tag: 'interpreter', signal}, signal, lastSrc, srcLang);
     }
@@ -673,11 +770,16 @@ ${dimLines}
 注意：口译员在首次接触患者时，用患者的语言简短介绍自己的口译身份与工作方式，属于符合职业规范的行为，不应因此扣分；但介绍中不得冒充医生身份。`;
 }
 
+// 评判员系统提示词：支持用户自定义模板（仅本场生效）
+function judgeSystemPrompt(state) {
+  return customSystem(state, 'judgeSystem', judgeSystem(state));
+}
+
 // ─── 评判员智能体（移植 JudgeAgent + 可编辑双量规 + 要点讲解）───
 async function judgeTurn(env, state, original, translated, signal) {
   const personaId = state.settings.interpreterType;
   const dims = allDims(personaId);
-  const system = judgeSystem(state);
+  const system = judgeSystemPrompt(state);
 
   const prompt = `请你根据下列原话及口译译文，使用JSON格式返回每个子维度的评分（1-5分）：
 原话：${original}
@@ -780,7 +882,7 @@ async function interpreterIntakeOpen(env, state, {reception = ''}, signal) {
   const pl = state.patientInfo.language;
   const dl = state.settings.doctorLanguage || '中文';
   const sc = getScenario(state.settings.scenario);
-  const sys = interpreterSystem(state) + `\n当前是诊前接入环节：医生还没开始问诊，这是你自己的话轮——直接用${pl}对患者说话，不是翻译任何人的原话。`;
+  const sys = interpreterSystemPrompt(state) + `\n当前是诊前接入环节：医生还没开始问诊，这是你自己的话轮——直接用${pl}对患者说话，不是翻译任何人的原话。`;
   const scenarioLine = `\n场景关联（必须遵守）：${intakeScenarioNote(sc)} 患者本次就诊与「${state.patientInfo.disease_info.disease_type}」相关。`;
   const askBlock = `2. 一句话自我介绍：你是今天的医疗口译员，会把${dl}医生的话翻译给他/她；
 3. 核对身份：确认患者姓名与出生日期；
@@ -809,7 +911,7 @@ ${askBlock}${scenarioLine}`;
 // 译员原则阐述话轮：患者首次使用口译服务时说明工作方式（第一人称/可打断/保密）
 async function interpreterPrinciplesTurn(env, state, signal) {
   const pl = state.patientInfo.language;
-  const sys = interpreterSystem(state) + `\n当前是诊前接入环节：患者表示是第一次使用医疗口译服务，这是你自己的话轮——直接用${pl}说话，不是翻译。`;
+  const sys = interpreterSystemPrompt(state) + `\n当前是诊前接入环节：患者表示是第一次使用医疗口译服务，这是你自己的话轮——直接用${pl}说话，不是翻译。`;
   const prompt = `请用${pl}向患者简要说明医疗口译的核心原则，让患者知道如何配合：
 1. 你会以第一人称逐句翻译医生和患者的话，不增不减信息；
 2. 患者有任何疑问、没听清或没听懂，可以随时打断，你会向医生澄清；
@@ -1127,10 +1229,15 @@ function managerSystem(state) {
 请注意，回复内容必须是 'TERMINATE' 或 'CONTINUE'。`;
 }
 
+// 管理者系统提示词：支持用户自定义模板（仅本场生效）
+function managerSystemPrompt(state) {
+  return customSystem(state, 'managerSystem', managerSystem(state));
+}
+
 async function managerCheck(env, state, signal) {
   const sc = getScenario(state.settings.scenario);
   const view = state.log.map(e => ({role: e.role, content: e.content}));
-  const system = managerSystem(state);
+  const system = managerSystemPrompt(state);
   const prompt = `患者、口译员和医生之间已有下面的对话：
 ${JSON.stringify(view)}
 请你根据上述对话内容，判断是否需要继续对话，或者是否多智能体已经结束对话。`;
@@ -1166,8 +1273,9 @@ function buildPromptPreview(scenarioId, interpreterType) {
     patientInfo: {
       name: '【患者姓名】', country: '【国籍】', language: '【患者语言】',
       disease_info: {disease_type: '【疾病】', symptoms: ['【症状】'], medical_history: '【病史】'},
-      personality: '【性格】', health_literacy: '【健康素养】', religion: '无特定信仰',
-      dietary: '无特殊要求', taboos: '无特殊禁忌',
+      personality: '【性格】', health_literacy: '【健康素养】', religion: '【宗教信仰】',
+      dietary: '【饮食习惯】', taboos: '【文化禁忌】',
+      dob: '【出生日期】', age: '【年龄】',
     },
   };
   return {
@@ -1181,4 +1289,4 @@ function buildPromptPreview(scenarioId, interpreterType) {
   };
 }
 
-export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, interpreterSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, patientDob, intakeScenarioNote, diagnosisCriteriaNote, needsOperationalCheck, verifyOperationalAdvice, SAFE_REDLINES, medicalAssertionCandidate, verifyInterpreterBoundary};
+export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, interpreterSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, patientDob, intakeScenarioNote, diagnosisCriteriaNote, needsOperationalCheck, verifyOperationalAdvice, SAFE_REDLINES, medicalAssertionCandidate, verifyInterpreterBoundary, missingPlaceholders, missingRequiredPlaceholders, missingDefaultPlaceholders, applyCustomPrompt};

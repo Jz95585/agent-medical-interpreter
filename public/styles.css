@@ -200,6 +200,14 @@ body {
 .scoreCard .kp { margin-top: 4px; font-size: 11px; color: var(--blue); }
 .scoreCard.clickable { cursor: pointer; transition: border-color .15s, box-shadow .15s; }
 .scoreCard.clickable:hover { border-color: var(--blue); box-shadow: 0 0 0 1px var(--blue); }
+/* 自定义系统提示词编辑 */
+.checkboxLine { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.checkboxLine input { margin: 0; }
+.promptEdit {
+  width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+  background: #fff; font-size: 11px; line-height: 1.6; font-family: inherit; resize: vertical;
+}
+.warnText { margin: 6px 0 0; font-size: 12px; color: #9a5b06; line-height: 1.5; }
 /* 点击评分卡后定位到的对话高亮 */
 .msg.highlight { outline: 3px solid #f2b705; outline-offset: 2px; border-radius: 12px; }
 .report { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 10px; }
