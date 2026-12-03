@@ -215,8 +215,15 @@ function buildScriptDocx(record) {
   // 五、剧本讲解（医学知识 · 诊疗流程 · 专业术语 · 语言表达难点）
   const teaching = record.teaching || {};
   const scenarioCfg = getScenario(s.scenario);
-  const hasTeaching = teaching.medicalKnowledge || teaching.workflow || (teaching.terminology || []).length || (teaching.languagePoints || []).length;
-  if (hasTeaching || (record.msdRefs || []).length || scenarioCfg.keyPoints.length) {
+  // 场景句型参考：优先使用按当前演练语种生成的 scenarioPatterns；
+  // 仅当演练本身涉及英语时，才允许回退到内置英文默认句型 scenarioCfg.keyPoints，避免非英语剧本混入英文
+  const isEnglishSession = /^(英文|英语|english|en)$/i.test(String(s.doctorLanguage || '').trim())
+    || /^(英文|英语|english|en)$/i.test(String(pi.language || '').trim());
+  const scenarioPatterns = (teaching.scenarioPatterns || []).length
+    ? teaching.scenarioPatterns.map(p => ({title: p.title || '', expr: p.expr || p.foreign || p.en || '', zh: p.zh || ''}))
+    : (isEnglishSession ? scenarioCfg.keyPoints.map(kp => ({title: kp.title, expr: kp.en, zh: kp.zh})) : []);
+  const hasTeaching = teaching.medicalKnowledge || teaching.workflow || (teaching.terminology || []).length || (teaching.languagePoints || []).length || scenarioPatterns.length;
+  if (hasTeaching || (record.msdRefs || []).length) {
     ps.push(para([{text: '五、剧本讲解（医学知识 · 诊疗流程 · 术语 · 语言难点）', bold: true, size: 28}], {before: 200}));
 
     if (teaching.medicalKnowledge) {
@@ -245,19 +252,21 @@ function buildScriptDocx(record) {
     if ((teaching.terminology || []).length) {
       ps.push(para([{text: '3. 专业术语（本对话提取）', bold: true, size: 24}], {before: 80, after: 40}));
       for (const t of teaching.terminology) {
-        ps.push(para([{text: `${t.term}（${t.en}）：`, bold: true, size: 21}, {text: t.explanation, size: 21}], {after: 30}));
+        const expr = t.foreign || t.target || t.en || '';
+        const head = expr ? `${t.term}（${expr}）：` : `${t.term}：`;
+        ps.push(para([{text: head, bold: true, size: 21}, {text: t.explanation || '', size: 21}], {after: 30}));
       }
     }
 
-    if ((teaching.languagePoints || []).length || scenarioCfg.keyPoints.length) {
+    if ((teaching.languagePoints || []).length || scenarioPatterns.length) {
       ps.push(para([{text: '4. 语言表达难点与句型参考', bold: true, size: 24}], {before: 80, after: 40}));
       for (const lp of teaching.languagePoints || []) {
         ps.push(para([{text: `${lp.title}：`, bold: true, size: 21}, {text: lp.explanation, size: 21}], {after: 30}));
       }
-      if (scenarioCfg.keyPoints.length) {
+      if (scenarioPatterns.length) {
         ps.push(para([{text: '场景句型参考：', bold: true, size: 21}], {before: 40, after: 40}));
-        for (const kp of scenarioCfg.keyPoints) {
-          ps.push(para([{text: `${kp.title}：`, bold: true, size: 20}, {text: `${kp.en}（${kp.zh}）`, size: 20}], {after: 30}));
+        for (const kp of scenarioPatterns) {
+          ps.push(para([{text: `${kp.title}：`, bold: true, size: 20}, {text: kp.zh ? `${kp.expr}（${kp.zh}）` : kp.expr, size: 20}], {after: 30}));
         }
       }
     }

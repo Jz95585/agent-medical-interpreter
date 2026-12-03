@@ -18,8 +18,9 @@ async function readSSE(res) {
 import {
   normalizeLang, isSameLang, interpreterTurn, interpreterSystem,
   judgeTurn, judgeSystem, doctorSystem, SAFE_REDLINES,
-  verifyOperationalAdvice, intakeReceptionTask, makePatientInfo,
+  verifyOperationalAdvice, intakeReceptionTask, makePatientInfo, genTeaching,
 } from '../src/agents.mjs';
+import {buildScriptDocx} from '../src/docx.mjs';
 
 function mockLLM(handler) {
   return new Promise(resolve => {
@@ -224,4 +225,74 @@ test('患者既往症生成提示词要求确切既定事实，禁止“可能�
   const info = await makePatientInfo(m.env, {scenario: 'consult', params: {disease: '肾结石', gender: '男', age: 51}});
   assert.ok(capturedPrompt.includes('严禁使用“可能”'));
   assert.equal(info.disease_info.medical_history, '确诊高血压5年，规律服用氨氯地平。');
+});
+
+test('非英语演练（中西互译）：genTeaching 严格要求西班牙语术语与场景句型，禁止输出英文', async t => {
+  let capturedPrompt = '';
+  const m = await mockLLM(body => {
+    capturedPrompt = body.messages[0].content;
+    return {
+      medicalKnowledge: '肾结石讲解',
+      workflow: '门诊流程讲解',
+      terminology: [{term: '肾结石', foreign: 'cálculo renal / piedra en el riñón', explanation: '向患者可用 piedra en el riñón'}],
+      languagePoints: [{title: '疼痛表达', explanation: 'dolor cólico 表示阵发性绞痛'}],
+      scenarioPatterns: [{title: '接待用语', expr: 'Buenos días, soy el doctor Zhang. ¿Qué le trae hoy?', zh: '问候并询问主诉'}],
+    };
+  });
+  t.after(() => m.close());
+
+  const state = makeState({
+    log: [
+      {role: 'doctor', content: '您好，请问哪里不舒服？'},
+      {role: 'patient', content: 'Tengo un dolor muy fuerte en la cintura.'},
+    ],
+  });
+  const teaching = await genTeaching(m.env, state, undefined);
+  assert.ok(capturedPrompt.includes('演练语种：中文 ↔ 西班牙语'), '提示词应声明当前演练语种');
+  assert.ok(capturedPrompt.includes('严禁使用英文替代西班牙语'), '非英语演练应明确禁止输出英文');
+  assert.equal(teaching.terminology[0].foreign, 'cálculo renal / piedra en el riñón');
+  assert.equal(teaching.scenarioPatterns[0].expr, 'Buenos días, soy el doctor Zhang. ¿Qué le trae hoy?');
+});
+
+test('Word 导出：非英语剧本输出目标语种术语与场景句型，不回退塞入英文默认句型', () => {
+  const baseRecord = {
+    settings: {mode: 'auto', scenario: 'consult', interpreterType: 'professional', doctorLanguage: '中文'},
+    doctor: {name: '张医生', roleLabel: '医生', specialization: '泌尿外科'},
+    interpreter: {name: '王译员'},
+    patientInfo: {
+      name: 'María García', gender: '女', age: 50, dob: '1976-05-24', country: '西班牙', language: '西班牙语',
+      disease_info: {disease_type: '肾结石', symptoms: ['腰痛'], medical_history: '高血压5年'},
+    },
+    log: [{role: 'doctor', content: '您好。'}],
+    scores: [],
+    rounds: 1,
+    teaching: {
+      medicalKnowledge: '肾结石讲解',
+      workflow: '流程讲解',
+      terminology: [{term: '肾结石', foreign: 'cálculo renal / piedra en el riñón', explanation: '西语术语说明'}],
+      languagePoints: [{title: '西语难点', explanation: '说明'}],
+      scenarioPatterns: [{title: '接待用语', expr: 'Buenos días, soy la doctora Zhang.', zh: '问候'}],
+    },
+  };
+
+  // 1) 中西剧本有 scenarioPatterns：输出西语术语与西语句型，不出现英文默认句型
+  const xmlEs = buildScriptDocx(baseRecord).toString('utf8');
+  assert.ok(xmlEs.includes('cálculo renal / piedra en el riñón'));
+  assert.ok(xmlEs.includes('Buenos días, soy la doctora Zhang.'));
+  assert.ok(!xmlEs.includes("Hello, I'm Dr. Zhang"), '中西剧本不应出现英文默认句型');
+
+  // 2) 中西剧本即使 scenarioPatterns 为空，也不应回退输出英文默认句型
+  const xmlEsEmpty = buildScriptDocx({
+    ...baseRecord,
+    teaching: {...baseRecord.teaching, scenarioPatterns: []},
+  }).toString('utf8');
+  assert.ok(!xmlEsEmpty.includes("Hello, I'm Dr. Zhang"), '非英语剧本无 scenarioPatterns 时不应回退英文句型');
+
+  // 3) 中英剧本无 scenarioPatterns 时仍正常回退英文默认句型
+  const xmlEnFallback = buildScriptDocx({
+    ...baseRecord,
+    patientInfo: {...baseRecord.patientInfo, country: '美国', language: '英文'},
+    teaching: {...baseRecord.teaching, scenarioPatterns: []},
+  }).toString('utf8');
+  assert.ok(xmlEnFallback.includes("Hello, I'm Dr. Zhang"), '英语剧本无 scenarioPatterns 时应保留英文默认句型回退');
 });

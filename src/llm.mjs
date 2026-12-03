@@ -46,12 +46,16 @@ const DRY_SAMPLES = {
     medicalKnowledge: '肾结石是尿液中矿物质结晶沉积形成的硬块。典型表现为肾绞痛（腰部阵发性剧烈疼痛并向腹股沟放射）、血尿、尿频尿急。诊断依靠尿常规、超声或 CT。治疗视结石大小而定：小于 6mm 多可保守排石（多饮水、止痛），较大者需体外冲击波碎石或手术。',
     workflow: '接诊问候并确认身份 → 采集主诉与现病史（疼痛部位/性质/伴随症状）→ 体格检查与开具检验检查 → 依据结果给出诊断 → 制定治疗方案（药物/手术）→ 解释医嘱并询问疑问。',
     terminology: [
-      {term: '肾结石', en: 'kidney stone / renal calculus', explanation: '尿液矿物质结晶沉积；口语可说 stones in the kidney。'},
-      {term: '血尿', en: 'hematuria / blood in urine', explanation: '尿中带血；对患者宜说 blood in your urine。'},
+      {term: '肾结石', foreign: 'kidney stone / renal calculus', en: 'kidney stone / renal calculus', explanation: '尿液矿物质结晶沉积；口语可说 stones in the kidney。'},
+      {term: '血尿', foreign: 'hematuria / blood in urine', en: 'hematuria / blood in urine', explanation: '尿中带血；对患者宜说 blood in your urine。'},
     ],
     languagePoints: [
       {title: '疼痛描述句型', explanation: 'It comes in waves（阵发性）表达肾绞痛的典型节律；radiate to（放射至）用于描述疼痛走向。'},
       {title: '安抚与赋权', explanation: '避免 don\'t worry 式虚假安慰；可用 I understand this is uncomfortable, let\'s find out what\'s causing it。'},
+    ],
+    scenarioPatterns: [
+      {title: '接待用语', expr: 'Hello, I\'m Dr. Zhang. May I know your name? Please have a seat.', zh: '问候、自我介绍、请患者落座'},
+      {title: '主诉采集', expr: 'What seems to be troubling you? How long have you had these symptoms?', zh: '开放式提问 + 病程时间'},
     ],
   }),
   manager: 'CONTINUE',

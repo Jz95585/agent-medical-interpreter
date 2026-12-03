@@ -1166,26 +1166,35 @@ ${refsBlock || '（本次未检索到相关条目）'}`},
 async function genTeaching(env, state, signal) {
   const scenario = getScenario(state.settings.scenario);
   const dialogue = state.log.map(e => ({role: e.role, content: e.content}));
-  const prompt = `以下是${scenario.name}场景中医疗多智能体生成的完整对话（疾病：${state.patientInfo.disease_info.disease_type}）：
+  const dl = state.settings.doctorLanguage || '中文';
+  const pl = state.patientInfo.language || '英文';
+  // 确定外语参考语种：优先取非中文的一方（中↔西取西班牙语、中↔日取日文、英↔西取西班牙语）
+  const targetLang = normalizeLang(pl) !== '中文' ? pl : (normalizeLang(dl) !== '中文' ? dl : pl);
+  const nonEnglishGuard = normalizeLang(targetLang) !== '英文'
+    ? `严禁使用英文替代${targetLang}（本场演练语种为${dl} ↔ ${pl}，所有外语术语、例句与场景句型必须严格使用${targetLang}）。`
+    : '';
+  const prompt = `以下是${scenario.name}场景中医疗多智能体生成的完整对话（疾病：${state.patientInfo.disease_info.disease_type}；演练语种：${dl} ↔ ${pl}；参考外语语种：${targetLang}）：
 ${JSON.stringify(dialogue)}
 
 请面向医疗口译专业学生，针对**这一场对话**产出讲解材料，输出严格 JSON：
 - medicalKnowledge: 字符串。该疾病/诊疗涉及的医学知识讲解（病因、典型症状、诊断依据、治疗原则），150-250 字。
 - workflow: 字符串。该剧本体现的诊疗流程分步讲解（本对话实际走到了哪几步、每步的语言服务意义），150-250 字。
-- terminology: 数组。从本对话中提取 4-8 个专业术语，每项 {term: 中文术语, en: 英文表达（含患者友好说法）, explanation: 术语解释与翻译注意事项}。
-- languagePoints: 数组。3-5 个语言表达难点，每项 {title: 难点标题, explanation: 难点说明（引用对话中的实际表达，给出口译处理建议）}。
+- terminology: 数组。从本对话中提取 4-8 个专业术语，每项 {term: 中文术语, foreign: ${targetLang}表达（含患者友好说法）, explanation: 术语解释与${targetLang}翻译注意事项}。${nonEnglishGuard}
+- languagePoints: 数组。3-5 个语言表达难点，每项 {title: 难点标题, explanation: 难点说明（引用对话中的实际${dl}/${pl}表达，给出口译处理建议）}。
+- scenarioPatterns: 数组。3-4 条适合本场景（${scenario.name}）且严格使用${targetLang}的场景句型参考（覆盖接待/主诉/检查/医嘱等关键环节），每项 {title: 环节名称（如接待用语/主诉采集/检查用语/用药说明）, expr: ${targetLang}地道口语参考句型, zh: 简短中文要点说明}。${nonEnglishGuard}
 只输出 JSON，不要额外文字。`;
 
   try {
     const r = await callModel(env, [
       {role: 'user', content: prompt},
-    ], {json: true, max: 1600, temperature: 0.3, tag: 'teaching', signal});
+    ], {json: true, max: 1800, temperature: 0.3, tag: 'teaching', signal});
     const t = typeof r.message === 'string' ? parseJSON(r.message) : r.message;
     return {
       medicalKnowledge: String(t.medicalKnowledge || ''),
       workflow: String(t.workflow || ''),
       terminology: Array.isArray(t.terminology) ? t.terminology.slice(0, 8) : [],
       languagePoints: Array.isArray(t.languagePoints) ? t.languagePoints.slice(0, 5) : [],
+      scenarioPatterns: Array.isArray(t.scenarioPatterns) ? t.scenarioPatterns.slice(0, 6) : [],
     };
   } catch (e) {
     if (signal?.aborted) throw e;
