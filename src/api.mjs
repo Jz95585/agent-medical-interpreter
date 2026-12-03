@@ -5,6 +5,7 @@
 // 量规编辑：GET /api/rubric · POST /api/rubric/save · POST /api/rubric/reset
 import {err, callModel, parseJSON} from './llm.mjs';
 import {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, buildPromptPreview, tutorAnswer, intakeOpenTask, intakeReceptionTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, missingPlaceholders, missingRequiredPlaceholders, missingDefaultPlaceholders, isSameLang} from './agents.mjs';
+import {createTracker} from './turn-state.mjs';
 import * as msd from './msd.mjs';
 import {recordLessons, lessonsPromptBlock} from './lessons.mjs';
 import {listScripts, getScript, favoriteScript, drawScript} from './script-library.mjs';
@@ -128,6 +129,7 @@ function recordOf(state, extra = {}) {
     teaching: state.teaching || null,
     sqlQueries: state.sqlQueries,
     boundaryFlags: state.boundaryFlags || [],
+    turnState: state.tracker ? state.tracker.summary() : null, // 话轮源语/目标语状态追踪与质检台账
     rounds: state.round,
     intake: state.intake || null, // 诊前接入记录：路径 + 患者是否熟悉口译
     ...extra,
@@ -302,6 +304,13 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
     const noInterpreter = isSameLang(settings.doctorLanguage, state.patientInfo.language);
     state.noInterpreter = noInterpreter;
     settings.noInterpreter = noInterpreter;
+    // 初始化话轮语种状态追踪器（State-aware Turn Tracker）
+    const tracker = createTracker({
+      doctorLanguage: settings.doctorLanguage,
+      patientLanguage: state.patientInfo.language,
+      noInterpreter,
+    });
+    state.tracker = tracker;
     send({type: 'info', patientInfo: state.patientInfo, noInterpreter});
 
     if (noInterpreter) {
@@ -316,16 +325,19 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
         ? settings.params.intakePath
         : (Math.random() < 0.5 ? 'reception' : 'direct');
       const open = await runIntakeOpen(env, state, runSignal, send, intakePath);
+      tracker.recordTurn({role: 'interpreter', dir: 'to_patient', round: 0, text: open.content});
       const scoreOpen = await judgeTurn(env, state, open.original, open.content, runSignal,
         {sourceLang: settings.doctorLanguage, targetLang: state.patientInfo.language, isIntakeTask: true});
       send({type: 'score', round: 0, for: 'to_patient', score: scoreOpen});
       const prin = await runIntakeBranch(env, state, runSignal, send);
       if (prin) {
+        tracker.recordTurn({role: 'interpreter', dir: 'to_patient', round: 0, text: prin.content});
         const scorePrin = await judgeTurn(env, state, prin.original, prin.content, runSignal,
           {sourceLang: settings.doctorLanguage, targetLang: state.patientInfo.language, isIntakeTask: true});
         send({type: 'score', round: 0, for: 'to_patient', score: scorePrin});
       }
       state.intakeDone = true;
+      tracker.setPhase('consult');
       send({type: 'status', label: '进入问诊环节…'});
     }
 
@@ -349,28 +361,34 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
 
       // 医生 → [跨语种时：口译（医→患）→ 评分]（同语种时屏蔽口译员，直接对话）
       const doctor = await doctorTurn(env, state, runSignal);
+      const docRec = tracker.recordTurn({role: 'doctor', round: state.round, text: doctor.content});
       send({type: 'message', round: state.round, speaker: 'doctor', lang: settings.doctorLanguage, text: doctor.content});
 
       if (doctor.content && !noInterpreter) {
-        const interp1 = await interpreterTurn(env, state, runSignal, 1);
+        const contract1 = {...tracker.expectTurn({role: 'interpreter', dir: 'to_patient', round: state.round, sourceTurnId: docRec.id}), sourceText: doctor.content};
+        const interp1 = await interpreterTurn(env, state, runSignal, 1, contract1);
+        tracker.recordTurn({role: 'interpreter', dir: 'to_patient', round: state.round, text: interp1.content, sourceTurnId: docRec.id, qa: interp1.qa});
         send({type: 'message', round: state.round, speaker: 'interpreter', dir: 'to_patient', lang: state.patientInfo.language, text: interp1.content});
         const score1 = await judgeTurn(env, state, doctor.content, interp1.content, runSignal,
-          {sourceLang: settings.doctorLanguage, targetLang: state.patientInfo.language});
+          {sourceLang: contract1.sourceLang, targetLang: contract1.targetLang});
         send({type: 'score', round: state.round, for: 'to_patient', score: score1});
       }
       if (doctor.terminated && await canEnd('医生')) { stopped = 'doctor'; break; }
 
       // 患者 → [跨语种时：口译（患→医）→ 评分]
       const patient = await patientTurn(env, state, runSignal);
+      const patRec = tracker.recordTurn({role: 'patient', round: state.round, text: patient.content});
       send({type: 'message', round: state.round, speaker: 'patient', lang: state.patientInfo.language, text: patient.content});
 
       let interp2Terminated = false;
       if (patient.content && !noInterpreter) {
-        const interp2 = await interpreterTurn(env, state, runSignal, 2);
+        const contract2 = {...tracker.expectTurn({role: 'interpreter', dir: 'to_doctor', round: state.round, sourceTurnId: patRec.id}), sourceText: patient.content};
+        const interp2 = await interpreterTurn(env, state, runSignal, 2, contract2);
+        tracker.recordTurn({role: 'interpreter', dir: 'to_doctor', round: state.round, text: interp2.content, sourceTurnId: patRec.id, qa: interp2.qa});
         interp2Terminated = isTerminate(interp2.content);
         send({type: 'message', round: state.round, speaker: 'interpreter', dir: 'to_doctor', lang: settings.doctorLanguage, text: interp2.content});
         const score2 = await judgeTurn(env, state, patient.content, interp2.content, runSignal,
-          {sourceLang: state.patientInfo.language, targetLang: settings.doctorLanguage});
+          {sourceLang: contract2.sourceLang, targetLang: contract2.targetLang});
         send({type: 'score', round: state.round, for: 'to_doctor', score: score2});
       }
       if (patient.terminated || interp2Terminated) {
@@ -380,6 +398,7 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
         }
       }
     }
+    tracker.setPhase('done');
   } catch (e) {
     autoRuns.delete(runId);
     if (stopCtrl?.signal.aborted) {

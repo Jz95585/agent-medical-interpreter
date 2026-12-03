@@ -8,6 +8,7 @@ import {getScenario} from './scenarios.mjs';
 import * as msd from './msd.mjs';
 import {COUNTRIES, findCountry, PERSONALITIES, LITERACIES, RELIGIONS, DIETS, TABOOS} from './pools.mjs';
 import {doctorStylePrompt, patientPersonalityPrompt, religionProfilePrompt, dietProfilePrompt, tabooProfilePrompt} from './personas.mjs';
+import {normalizeLang, isSameLang, langMismatch, bigramOverlap, checkTranslationL1, verifyTranslationQA} from './turn-state.mjs';
 
 // ─── 终止判断（修复版：正文 + 结尾 TERMINATE 均识别）───
 function isTerminate(text) {
@@ -22,74 +23,7 @@ function splitList(text) {
   return String(text || '').split(/[,，、;；\n]+/).map(s => s.trim()).filter(Boolean);
 }
 
-// ─── 语言方向双保险：按目标语言的书写系统做占比校验，不符则带纠正提示重试一次 ───
-// 中文看汉字占比，日文看假名，韩文看谚文，拉丁语系看非拉丁字符占比。
-// 局限：纯汉字的日文短语（如「腎結石」）会被误判并触发一次重试。
-function cjkRatio(s) {
-  const t = String(s || '').replace(/\s/g, '');
-  if (!t.length) return 0;
-  return (t.match(/[\u4e00-\u9fff]/g) || []).length / t.length;
-}
-const KANA_RE = /[぀-ヿㇰ-ㇿ]/g;
-const HANGUL_RE = /[ᄀ-ᇿ㄰-㆏가-힯]/g;
-
-function charRatio(s, re) {
-  const t = String(s || '').replace(/\s/g, '');
-  if (!t.length) return 0;
-  return (t.match(re) || []).length / t.length;
-}
-const kanaRatio = s => charRatio(s, KANA_RE);
-const hangulRatio = s => charRatio(s, HANGUL_RE);
-
-// 语言名称归一化：兼容“英语/英文”“中文/普通话”“日语/日文”等别名，用于同语种判定与语种校验
-const LANG_ALIAS = {
-  '中文': '中文', '普通话': '中文', '汉语': '中文', 'chinese': '中文', 'zh': '中文',
-  '英文': '英文', '英语': '英文', 'english': '英文', 'en': '英文',
-  '日文': '日文', '日语': '日文', 'japanese': '日文', 'ja': '日文',
-  '韩文': '韩文', '韩语': '韩文', 'korean': '韩文', 'ko': '韩文',
-  '法语': '法语', '法文': '法语', 'french': '法语', 'fr': '法语',
-  '西班牙语': '西班牙语', '西语': '西班牙语', 'spanish': '西班牙语', 'es': '西班牙语',
-};
-function normalizeLang(lang) {
-  const k = String(lang || '').trim();
-  if (!k) return '';
-  return LANG_ALIAS[k] || LANG_ALIAS[k.toLowerCase()] || k;
-}
-function isSameLang(a, b) {
-  const na = normalizeLang(a);
-  const nb = normalizeLang(b);
-  return Boolean(na && nb && na === nb);
-}
-
-function langMismatch(text, lang) {
-  const norm = normalizeLang(lang);
-  const cjk = cjkRatio(text);
-  const kana = kanaRatio(text);
-  const hangul = hangulRatio(text);
-  if (norm === '中文') return cjk < 0.3 || kana >= 0.05 || hangul >= 0.05;
-  // 日文正文假名占比通常 30-60%，0.10 阈值拦住"纯中文复制混少量假名"的漏网输出
-  if (norm === '日文') return kana < 0.10 || hangul >= 0.05;
-  if (norm === '韩文') return hangul < 0.2;
-  return cjk > 0.05 || kana >= 0.02 || hangul >= 0.02;
-}
-
-// 译文与源句的字符 bigram 重合率：跨语言翻译时若与原话高度重合，
-// 说明模型原样复制了原文而没有翻译（含"换种说法自我重复"的极端形态）
-function bigramOverlap(a, b) {
-  const s = String(a || '').replace(/\s/g, '');
-  const t = String(b || '').replace(/\s/g, '');
-  if (s.length < 4 || t.length < 4) return 0;
-  const grams = new Set();
-  for (let i = 0; i < s.length - 1; i++) grams.add(s.slice(i, i + 2));
-  let hit = 0;
-  const seen = new Set();
-  for (let i = 0; i < t.length - 1; i++) {
-    const g = t.slice(i, i + 2);
-    if (grams.has(g) && !seen.has(g)) { hit++; seen.add(g); }
-  }
-  return hit / Math.max(1, grams.size);
-}
-
+// ─── 语言方向双保险：复用 turn-state 的书写系统与重合度校验，不符则纠正/单句直译兜底 ───
 async function callWithLangCheck(env, system, prompt, expectedLang, opts, signal, sourceText = '', sourceLang = '') {
   const crossLang = Boolean(sourceLang && !isSameLang(sourceLang, expectedLang));
   // mismatch = 空输出、语种错乱，或（跨语种时）译文与原话高度重合＝未翻译
@@ -627,7 +561,7 @@ async function verifyInterpreterBoundary(env, original, translated, sourceLang, 
   }
 }
 
-async function interpreterTurn(env, state, signal, flag) {
+async function interpreterTurn(env, state, signal, flag, turnContract = null) {
   const view = state.log.filter(e => e.role === 'interpreter' || e.role === 'doctor' || e.role === 'patient')
     .map(e => e.dir ? {role: e.dir, content: e.content} : {role: 'from_' + e.role, content: e.content});
   const convText = JSON.stringify(view, null, 0);
@@ -642,10 +576,10 @@ async function interpreterTurn(env, state, signal, flag) {
 
   const fewshot = pl === '英文' && dl === '中文' ? `下面是口译示例：\n${FEWSHOT}\n` : '';
 
-  const expected = flag === 1 ? pl : dl; // to_patient 用患者语言，to_doctor 用医生语言
-  // 待翻译的原话与源语言：跨语言方向时启用"译文≈原话＝未翻译"检测（治小语种下原样复制原文的错乱）
-  const lastSrc = state.log.filter(e => e.role === (flag === 1 ? 'doctor' : 'patient')).at(-1)?.content || '';
-  const srcLang = flag === 1 ? dl : pl;
+  const expected = turnContract?.targetLang || (flag === 1 ? pl : dl); // to_patient 用患者语言，to_doctor 用医生语言
+  // 待翻译的原话与源语言：优先使用 turnContract 显式绑定的原话与源语，避免长对话漂移
+  const lastSrc = turnContract?.sourceText ?? (state.log.filter(e => e.role === (flag === 1 ? 'doctor' : 'patient')).at(-1)?.content || '');
+  const srcLang = turnContract?.sourceLang || (flag === 1 ? dl : pl);
 
   const prompt = `以下是你、患者和医生此前的对话背景（仅供参考语境，不要重复翻译历史消息）：
 ${convText}
@@ -697,10 +631,61 @@ ${lastSrc}`;
     }
   }
 
-  const content = reply.trim();
+  // 输出前双层质检闸门（L1 确定性规则 + L2 条件触发质检智能体）：
+  // 拦截未翻译、语种错乱、串台复读历史发言与严重漏译，失败时剥离长历史做单句隔离重译
   const dir = flag === 1 ? 'to_patient' : 'to_doctor';
-  state.log.push({role: 'interpreter', dir, content});
-  return {role: 'interpreter', dir, content};
+  const recentSameLang = state.tracker
+    ? state.tracker.recentSameLangTexts(expected, {excludeTurnId: turnContract?.sourceTurnId ?? null, limit: 4})
+    : state.log.filter(e => (flag === 1 ? (e.role === 'patient' || e.dir === 'to_patient') : (e.role === 'doctor' || e.dir === 'to_doctor')))
+        .slice(-4).map(e => e.content);
+
+  const l1 = checkTranslationL1({
+    original: lastSrc, translated: reply, sourceLang: srcLang, targetLang: expected, recentSameLangTexts: recentSameLang,
+  });
+  const qaMeta = {
+    checked: true, status: 'pass', l1Failed: l1.hardFail, l2Called: false, l2Failed: false,
+    retried: false, reasons: l1.reasons.slice(), issue: '',
+  };
+  let needRetry = l1.hardFail;
+  let retryIssue = l1.reasons.includes('repeated_history')
+    ? '你上一条输出重复了之前其他人的历史发言，没有翻译当前原话'
+    : l1.reasons.includes('copied_source')
+      ? '你上一条输出原样复制了原话，未完成语言转换'
+      : l1.reasons.includes('lang_mismatch')
+        ? `你上一条输出未使用目标语言（${expected}）`
+        : '';
+
+  const strictQa = env && env.QA_STRICT === '1';
+  if (!needRetry && lastSrc && (l1.needL2 || (strictQa && !isSameLang(srcLang, expected)))) {
+    qaMeta.l2Called = true;
+    const l2 = await verifyTranslationQA(env, {
+      original: lastSrc, translated: reply, sourceLang: srcLang, targetLang: expected, reasons: l1.reasons, signal,
+    });
+    if (!l2.ok) {
+      qaMeta.l2Failed = true;
+      qaMeta.issue = l2.issue || 'L2 质检未通过';
+      if (!qaMeta.reasons.includes('l2_rejected')) qaMeta.reasons.push('l2_rejected');
+      needRetry = true;
+      retryIssue = l2.issue || '未完整完成向目标语言的翻译（可能漏译了前半段信息或语种不符）';
+    }
+  }
+
+  if (needRetry && lastSrc) {
+    qaMeta.retried = true;
+    console.error('[qa-gate] 拦截译文并隔离重译:', JSON.stringify({dir, reasons: qaMeta.reasons, issue: retryIssue}));
+    const fixPrompt = `质检纠正：${retryIssue}。\n请忘记之前的对话干扰，只把下面这段${srcLang}原话完整、逐句翻译成${expected}（使用第一人称，必须译出全部句子，不得漏译前半段，不得复读其他人的话，直接输出${expected}译文）：\n${lastSrc}`;
+    const fixed = await callWithLangCheck(env, interpreterSystemPrompt(state), fixPrompt,
+      expected, {max: 500, temperature: 0.2, tag: 'interpreter', signal}, signal, lastSrc, srcLang);
+    if (fixed && !looksLikeMeta(fixed)) reply = fixed;
+    const recheck = checkTranslationL1({
+      original: lastSrc, translated: reply, sourceLang: srcLang, targetLang: expected, recentSameLangTexts: recentSameLang,
+    });
+    qaMeta.status = recheck.hardFail ? 'unresolved' : 'retried';
+  }
+
+  const content = reply.trim();
+  state.log.push({role: 'interpreter', dir, content, lang: expected, sourceLang: srcLang, targetLang: expected});
+  return {role: 'interpreter', dir, content, sourceLang: srcLang, targetLang: expected, qa: qaMeta};
 }
 
 // 评判调用：超长或临时故障时降级重试一次（压缩输出要求）；仍失败返回 null，
