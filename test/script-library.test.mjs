@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {startServer, post} from './helpers.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import {startServer, post, root} from './helpers.mjs';
 import {listScripts, getScript, drawScript} from '../src/script-library.mjs';
 
 // A 类标准剧本库：转换产出完整性
@@ -56,4 +58,12 @@ test('收藏入库与分发抽取闭环', async t => {
   const scoreData = await score.json();
   assert.equal(score.status, 200);
   assert.ok(scoreData.score.percent >= 0 && scoreData.score.percent <= 100);
+});
+
+test('剧本研练重放练习：点击下一句不调用 scrollIntoView，输入框聚焦使用 preventScroll', () => {
+  const appJs = fs.readFileSync(path.join(root, 'public', 'app.js'), 'utf8');
+  const m = /function renderReplay[\s\S]*?\n\}/.exec(appJs);
+  assert.ok(m, '应存在 renderReplay 函数');
+  assert.ok(!m[0].includes('scrollIntoView'), 'renderReplay 不应调用 scrollIntoView 导致页面跳动');
+  assert.ok(m[0].includes('preventScroll: true'), '输入框聚焦应传入 preventScroll: true 避免页面跳动');
 });

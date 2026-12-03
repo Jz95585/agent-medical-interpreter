@@ -1501,7 +1501,7 @@ async function openScript(id, replay) {
       </div>`).join('')}
     </div>`;
   $('#replayBtn').onclick = () => startReplay(acts);
-  detail.scrollIntoView({behavior: 'smooth'});
+  detail.scrollTop = 0;
 }
 
 // 重放练习：逐句推进；译员句处暂停等用户翻译，提交后评分+对照剧本答案
@@ -1509,10 +1509,10 @@ function startReplay(acts) {
   const lines = acts.flatMap(a => a.lines.filter(l => l.type === 'line'));
   if (!lines.some(l => l.role === 'interpreter')) { setStatus('该剧本没有可练习的译员句。'); return; }
   state.replay = {lines, idx: 0, answers: []};
-  renderReplay();
+  renderReplay(true);
 }
 
-function renderReplay() {
+function renderReplay(resetScroll = false) {
   const rp = state.replay;
   const detail = $('#libDetail');
   const done = rp.idx >= rp.lines.length;
@@ -1530,19 +1530,26 @@ function renderReplay() {
           <textarea id="replayInput" rows="3" placeholder="在此输入你的译文…"></textarea>
           <div class="replayBar"><button id="replaySubmit" class="primary">提交译文</button><span class="desc">提交后显示剧本参考答案与 AI 评分</span></div>`;
       }).join('');
-  detail.innerHTML = `<h3 class="libHead">重放练习 · ${state.libraryScript.title}</h3>
-    <p class="desc">进度：${Math.min(rp.idx + 1, rp.lines.length)} / ${rp.lines.length} 句</p>
-    <div id="replayBody">${body}</div>
-    <div class="replayBar"><button id="replayQuit" class="ghost">结束练习</button></div>`;
+  const progressText = `进度：${Math.min(rp.idx + 1, rp.lines.length)} / ${rp.lines.length} 句`;
+  if ($('#replayBody') && $('#replayProgress')) {
+    // 局部更新内容与进度，避免整块重建 DOM 引起布局抖动或滚动跳转
+    $('#replayProgress').textContent = progressText;
+    $('#replayBody').innerHTML = body;
+  } else {
+    detail.innerHTML = `<h3 class="libHead">重放练习 · ${state.libraryScript.title}</h3>
+      <p id="replayProgress" class="desc">${progressText}</p>
+      <div id="replayBody">${body}</div>
+      <div class="replayBar"><button id="replayQuit" class="ghost">结束练习</button></div>`;
+    $('#replayQuit').onclick = () => { state.replay = null; loadScriptList(); };
+  }
   if (done) { /* 完成态无后续事件 */ }
   else if (rp.lines[rp.idx].role !== 'interpreter') {
-    $('#replayNext').onclick = () => { rp.idx += 1; renderReplay(); };
+    $('#replayNext').onclick = () => { rp.idx += 1; renderReplay(false); };
   } else {
     $('#replaySubmit').onclick = () => submitReplayLine(rp.lines[rp.idx]);
-    $('#replayInput').focus();
+    $('#replayInput').focus({preventScroll: true});
   }
-  $('#replayQuit').onclick = () => { state.replay = null; loadScriptList(); };
-  detail.scrollIntoView({behavior: 'smooth'});
+  if (resetScroll) detail.scrollTop = 0;
 }
 
 async function submitReplayLine(line) {
@@ -1572,7 +1579,7 @@ async function submitReplayLine(line) {
       <div class="libLine replayMine"><span class="libSpeaker">我的译文</span><span class="libText">${text}</span></div>
       ${data.score ? `<div class="replayScore">AI 评分 <b>${data.score.percent}/100</b> ${data.score.comment ? '· ' + data.score.comment : ''}${data.score.revision ? '<br>修改意见：' + data.score.revision : ''}</div>` : ''}
       <div class="replayBar"><button id="replayNext" class="primary">下一句 ▶</button></div>`;
-    $('#replayNext').onclick = () => { rp.idx += 1; renderReplay(); };
+    $('#replayNext').onclick = () => { rp.idx += 1; renderReplay(false); };
   } catch (e) {
     setStatus('评分失败：' + e.message);
     $('#replaySubmit').disabled = false;
