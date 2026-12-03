@@ -4,7 +4,7 @@
 // 模式2（用户扮演医生）：设计稿规划中，返回 501
 // 量规编辑：GET /api/rubric · POST /api/rubric/save · POST /api/rubric/reset
 import {err, callModel, parseJSON} from './llm.mjs';
-import {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, buildPromptPreview, tutorAnswer, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, missingPlaceholders, missingRequiredPlaceholders, missingDefaultPlaceholders} from './agents.mjs';
+import {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, buildPromptPreview, tutorAnswer, intakeOpenTask, intakeReceptionTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, missingPlaceholders, missingRequiredPlaceholders, missingDefaultPlaceholders, isSameLang} from './agents.mjs';
 import * as msd from './msd.mjs';
 import {recordLessons, lessonsPromptBlock} from './lessons.mjs';
 import {listScripts, getScript, favoriteScript, drawScript} from './script-library.mjs';
@@ -257,7 +257,7 @@ async function runIntakeOpen(env, state, signal, send, intakePath) {
   }
   const open = await interpreterIntakeOpen(env, state, {reception: openOriginal}, signal);
   send?.({type: 'message', round: 0, speaker: 'interpreter', dir: 'to_patient', lang: state.patientInfo.language, text: open.content});
-  return {original: openOriginal || intakeOpenTask(), content: open.content}; // 开场话轮的评分"原话"：引荐词或任务描述
+  return {original: openOriginal ? intakeReceptionTask(openOriginal) : intakeOpenTask(), content: open.content}; // 开场话轮的评分"原话"：完整接入任务（含引荐词与自我介绍/核身要求）
 }
 
 async function runIntakeBranch(env, state, signal, send) {
@@ -298,25 +298,36 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
     // 患者人设生成也纳入统一收尾：此阶段中止/出错照常产出 done（保留已完成部分=空报告）
     send({type: 'status', label: '生成患者人设（信息生成器）'});
     state.patientInfo = await makePatientInfo(env, {scenario: settings.scenario, params: settings.params}, runSignal);
-    send({type: 'info', patientInfo: state.patientInfo});
-    send({type: 'status', label: `开始演练：${settings.scenario} · ${settings.doctorLanguage}医生 ↔ ${state.patientInfo.language}患者`});
+    // 医患同语种检测（如医生“英语”与患者“英文”）：自动判定无需口译员介入，屏蔽译员直通对话
+    const noInterpreter = isSameLang(settings.doctorLanguage, state.patientInfo.language);
+    state.noInterpreter = noInterpreter;
+    settings.noInterpreter = noInterpreter;
+    send({type: 'info', patientInfo: state.patientInfo, noInterpreter});
 
-    // 诊前接入（round 0，所有场景共用）：译员迎候/转达引荐 + 核对身份 + 口译经验分支，
-    // 评分沿用现有量规（openOriginal/principles 原话分别为引荐词/任务描述）
-    send({type: 'status', label: '诊前接入：译员与患者对接…'});
-    const intakePath = ['reception', 'direct'].includes(settings.params.intakePath)
-      ? settings.params.intakePath
-      : (Math.random() < 0.5 ? 'reception' : 'direct');
-    const open = await runIntakeOpen(env, state, runSignal, send, intakePath);
-    const scoreOpen = await judgeTurn(env, state, open.original, open.content, runSignal);
-    send({type: 'score', round: 0, for: 'to_patient', score: scoreOpen});
-    const prin = await runIntakeBranch(env, state, runSignal, send);
-    if (prin) {
-      const scorePrin = await judgeTurn(env, state, prin.original, prin.content, runSignal);
-      send({type: 'score', round: 0, for: 'to_patient', score: scorePrin});
+    if (noInterpreter) {
+      send({type: 'status', label: `检测到医患均使用${state.patientInfo.language}：无需口译员介入，已自动切换为医患直接对话模式`});
+    } else {
+      send({type: 'status', label: `开始演练：${settings.scenario} · ${settings.doctorLanguage}医生 ↔ ${state.patientInfo.language}患者`});
+
+      // 诊前接入（round 0，所有场景共用）：译员迎候/转达引荐 + 核对身份 + 口译经验分支，
+      // 评分沿用现有量规（openOriginal/principles 原话均为完整任务描述，含引荐词与核身要求）
+      send({type: 'status', label: '诊前接入：译员与患者对接…'});
+      const intakePath = ['reception', 'direct'].includes(settings.params.intakePath)
+        ? settings.params.intakePath
+        : (Math.random() < 0.5 ? 'reception' : 'direct');
+      const open = await runIntakeOpen(env, state, runSignal, send, intakePath);
+      const scoreOpen = await judgeTurn(env, state, open.original, open.content, runSignal,
+        {sourceLang: settings.doctorLanguage, targetLang: state.patientInfo.language, isIntakeTask: true});
+      send({type: 'score', round: 0, for: 'to_patient', score: scoreOpen});
+      const prin = await runIntakeBranch(env, state, runSignal, send);
+      if (prin) {
+        const scorePrin = await judgeTurn(env, state, prin.original, prin.content, runSignal,
+          {sourceLang: settings.doctorLanguage, targetLang: state.patientInfo.language, isIntakeTask: true});
+        send({type: 'score', round: 0, for: 'to_patient', score: scorePrin});
+      }
+      state.intakeDone = true;
+      send({type: 'status', label: '进入问诊环节…'});
     }
-    state.intakeDone = true;
-    send({type: 'status', label: '进入问诊环节…'});
 
     // 终止门槛：任何一方想结束，都先确认诊断与方案已完成，否则继续对话
     const canEnd = async (who) => {
@@ -336,28 +347,30 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
       state.round += 1;
       send({type: 'round', round: state.round});
 
-      // 医生 → 口译（医→患）→ 评分（终止轮的告别语也要翻译，保证对话记录完整）
+      // 医生 → [跨语种时：口译（医→患）→ 评分]（同语种时屏蔽口译员，直接对话）
       const doctor = await doctorTurn(env, state, runSignal);
       send({type: 'message', round: state.round, speaker: 'doctor', lang: settings.doctorLanguage, text: doctor.content});
 
-      if (doctor.content) {
+      if (doctor.content && !noInterpreter) {
         const interp1 = await interpreterTurn(env, state, runSignal, 1);
         send({type: 'message', round: state.round, speaker: 'interpreter', dir: 'to_patient', lang: state.patientInfo.language, text: interp1.content});
-        const score1 = await judgeTurn(env, state, doctor.content, interp1.content, runSignal);
+        const score1 = await judgeTurn(env, state, doctor.content, interp1.content, runSignal,
+          {sourceLang: settings.doctorLanguage, targetLang: state.patientInfo.language});
         send({type: 'score', round: state.round, for: 'to_patient', score: score1});
       }
       if (doctor.terminated && await canEnd('医生')) { stopped = 'doctor'; break; }
 
-      // 患者 → 口译（患→医）→ 评分（同上，告别语也要翻译）
+      // 患者 → [跨语种时：口译（患→医）→ 评分]
       const patient = await patientTurn(env, state, runSignal);
       send({type: 'message', round: state.round, speaker: 'patient', lang: state.patientInfo.language, text: patient.content});
 
       let interp2Terminated = false;
-      if (patient.content) {
+      if (patient.content && !noInterpreter) {
         const interp2 = await interpreterTurn(env, state, runSignal, 2);
         interp2Terminated = isTerminate(interp2.content);
         send({type: 'message', round: state.round, speaker: 'interpreter', dir: 'to_doctor', lang: settings.doctorLanguage, text: interp2.content});
-        const score2 = await judgeTurn(env, state, patient.content, interp2.content, runSignal);
+        const score2 = await judgeTurn(env, state, patient.content, interp2.content, runSignal,
+          {sourceLang: state.patientInfo.language, targetLang: settings.doctorLanguage});
         send({type: 'score', round: state.round, for: 'to_doctor', score: score2});
       }
       if (patient.terminated || interp2Terminated) {
@@ -407,6 +420,11 @@ async function drillStart(env, body) {
   state.hintUsed = 0;
   state.patientInfo = await makePatientInfo(env, {scenario: settings.scenario, params: settings.params}, undefined);
 
+  // 模式3（用户扮演译员）下，医患同语种无需口译，直接拦截提示
+  if (isSameLang(settings.doctorLanguage, state.patientInfo.language)) {
+    throw err(`医生（${settings.doctorLanguage}）与患者（${state.patientInfo.language}）使用相同语言，无需口译员介入。请更改其中一方的语言，或切换为「智能体自动演练（同语种直通）」/「我扮演医生」模式。`, 400);
+  }
+
   // 诊前接入（round 0）：用户先扮演译员完成开场——路径①翻译前台引荐词后缀自我介绍；路径②从零开场
   const intakePath = ['reception', 'direct'].includes(settings.params.intakePath)
     ? settings.params.intakePath
@@ -418,7 +436,7 @@ async function drillStart(env, body) {
     const rec = await receptionistTurn(env, state, undefined);
     state.log.push({role: 'receptionist', content: rec.content, stage: 'intake'});
     first = {speaker: 'receptionist', lang: settings.doctorLanguage, text: rec.content, round: 0};
-    openOriginal = rec.content;
+    openOriginal = intakeReceptionTask(rec.content);
     intakeHint = `诊前接入：请把前台的话翻译给患者（${state.patientInfo.language}），并在译文后自然接上自我介绍（你是今天的医疗口译员）、核对患者姓名与出生日期、询问是否使用过医疗口译服务。`;
   } else {
     openOriginal = intakeOpenTask();
@@ -464,10 +482,11 @@ async function drillStep(env, body) {
   let next = null;
   let score = null;
 
-  // ─── 诊前接入阶段（round 0）：评分沿用现有量规，"原话"为引荐词/任务描述 ───
+  // ─── 诊前接入阶段（round 0）：评分沿用现有量规，"原话"为完整任务描述 ───
   if (sess.phase === 'intake_open' || sess.phase === 'intake_principles') {
     if (state.settings.scoringMode !== 'human') {
-      score = await judgeTurn(env, state, pending.original, translation, undefined);
+      score = await judgeTurn(env, state, pending.original, translation, undefined,
+        {sourceLang: state.settings.doctorLanguage, targetLang: state.patientInfo.language, isIntakeTask: true});
     }
     state.log.push({role: 'interpreter', dir: 'to_patient', content: translation, stage: 'intake', pairOriginal: pending.original});
     result.score = score;
@@ -517,7 +536,9 @@ async function drillStep(env, body) {
 
     // 1) AI 评分（人工评分模式下跳过以节省 token；人工分在结束后统一提交）
     if (state.settings.scoringMode !== 'human') {
-      score = await judgeTurn(env, state, pending.original, translation, undefined);
+      const targetLang = pending.target === 'to_patient' ? state.patientInfo.language : state.settings.doctorLanguage;
+      const sourceLang = pending.target === 'to_patient' ? state.settings.doctorLanguage : state.patientInfo.language;
+      score = await judgeTurn(env, state, pending.original, translation, undefined, {sourceLang, targetLang});
     }
     state.log.push({role: 'interpreter', dir: pending.target, content: translation});
     result.score = score;

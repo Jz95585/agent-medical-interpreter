@@ -793,11 +793,17 @@ function handleAutoEvent(ev) {
   try {
     switch (ev.type) {
     case 'status': setStatus(ev.label); break;
-    case 'info':
-      setStatus(`患者：${ev.patientInfo.name}（${ev.patientInfo.age}岁 · ${ev.patientInfo.country} · ${ev.patientInfo.personality}）`);
-      $('#patientLangLabel').textContent = ev.patientInfo.language;
-      $('#langPair').textContent = `${ev.patientInfo ? $('#doctorLanguage').value : '中文'} ↔ ${ev.patientInfo.language}`;
+    case 'info': {
+      const dl = $('#doctorLanguage').value || '中文';
+      const pl = ev.patientInfo.language;
+      setStatus(`患者：${ev.patientInfo.name}（${ev.patientInfo.age}岁 · ${ev.patientInfo.country} · ${ev.patientInfo.personality}）${ev.noInterpreter ? ' · 医患同语种，已自动屏蔽口译员直接对话' : ''}`);
+      $('#patientLangLabel').textContent = pl;
+      $('#langPair').textContent = ev.noInterpreter ? `${pl}（同语种直通 · 无口译员）` : `${dl} ↔ ${pl}`;
+      if (ev.noInterpreter) {
+        $('#scoreList').innerHTML = `<p class="empty">检测到医生与患者均使用${pl}，已自动判定无需口译员介入，屏蔽口译员发言，由医患直接对话（无口译评分）。</p>`;
+      }
       break;
+    }
     case 'round': break;
     case 'message': {
       const rnd = ev.round ? `第${ev.round}轮` : '诊前接入';

@@ -118,7 +118,10 @@ function buildScriptDocx(record) {
     {text: `${record.doctor.roleLabel || '医生'}：`, bold: true}, {text: `${docDesc}，使用${s.doctorLanguage || '中文'}`},
   ]));
   ps.push(para([
-    {text: '口译员：', bold: true}, {text: `${interpreterName}（${personaLabelOf(s.interpreterType)}），${s.doctorLanguage || '中文'} ↔ ${pi.language || '英文'} 双向口译${s.mode === 'drill' ? '（译文由用户扮演者提供）' : ''}`},
+    {text: '口译员：', bold: true},
+    {text: s.noInterpreter
+      ? `无口译员介入（医患均使用${s.doctorLanguage || pi.language || ''}，直接对话）`
+      : `${interpreterName}（${personaLabelOf(s.interpreterType)}），${s.doctorLanguage || '中文'} ↔ ${pi.language || '英文'} 双向口译${s.mode === 'drill' ? '（译文由用户扮演者提供）' : ''}`},
   ]));
   ps.push(para([
     {text: '患者小传：', bold: true},

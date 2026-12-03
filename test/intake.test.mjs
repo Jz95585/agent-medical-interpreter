@@ -120,6 +120,7 @@ test('模式3 reception 路径：先收到前台引荐词', async t => {
   const data = await start.json();
   assert.equal(data.first.speaker, 'receptionist');
   assert.ok(data.first.lang === '中文');
-  assert.equal(data.intakeTask, data.first.text, '待译原话应为引荐词');
+  assert.ok(data.intakeTask.includes(data.first.text), '诊前接入任务应包含前台引荐原话');
+  assert.ok(data.intakeTask.includes('自我介绍') && data.intakeTask.includes('核对患者姓名与出生日期'), '诊前接入任务应包含自我介绍与核身要求，避免评判员误判增译');
   assert.ok(data.intakeHint.includes('翻译给患者'));
 });

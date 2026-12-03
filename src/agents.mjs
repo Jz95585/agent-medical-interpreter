@@ -41,14 +41,35 @@ function charRatio(s, re) {
 const kanaRatio = s => charRatio(s, KANA_RE);
 const hangulRatio = s => charRatio(s, HANGUL_RE);
 
+// 语言名称归一化：兼容“英语/英文”“中文/普通话”“日语/日文”等别名，用于同语种判定与语种校验
+const LANG_ALIAS = {
+  '中文': '中文', '普通话': '中文', '汉语': '中文', 'chinese': '中文', 'zh': '中文',
+  '英文': '英文', '英语': '英文', 'english': '英文', 'en': '英文',
+  '日文': '日文', '日语': '日文', 'japanese': '日文', 'ja': '日文',
+  '韩文': '韩文', '韩语': '韩文', 'korean': '韩文', 'ko': '韩文',
+  '法语': '法语', '法文': '法语', 'french': '法语', 'fr': '法语',
+  '西班牙语': '西班牙语', '西语': '西班牙语', 'spanish': '西班牙语', 'es': '西班牙语',
+};
+function normalizeLang(lang) {
+  const k = String(lang || '').trim();
+  if (!k) return '';
+  return LANG_ALIAS[k] || LANG_ALIAS[k.toLowerCase()] || k;
+}
+function isSameLang(a, b) {
+  const na = normalizeLang(a);
+  const nb = normalizeLang(b);
+  return Boolean(na && nb && na === nb);
+}
+
 function langMismatch(text, lang) {
+  const norm = normalizeLang(lang);
   const cjk = cjkRatio(text);
   const kana = kanaRatio(text);
   const hangul = hangulRatio(text);
-  if (lang === '中文') return cjk < 0.3 || kana >= 0.05 || hangul >= 0.05;
+  if (norm === '中文') return cjk < 0.3 || kana >= 0.05 || hangul >= 0.05;
   // 日文正文假名占比通常 30-60%，0.10 阈值拦住"纯中文复制混少量假名"的漏网输出
-  if (lang === '日文') return kana < 0.10 || hangul >= 0.05;
-  if (lang === '韩文') return hangul < 0.2;
+  if (norm === '日文') return kana < 0.10 || hangul >= 0.05;
+  if (norm === '韩文') return hangul < 0.2;
   return cjk > 0.05 || kana >= 0.02 || hangul >= 0.02;
 }
 
@@ -70,18 +91,24 @@ function bigramOverlap(a, b) {
 }
 
 async function callWithLangCheck(env, system, prompt, expectedLang, opts, signal, sourceText = '', sourceLang = '') {
-  // mismatch = 语种错乱，或（源语言≠目标语言时）译文与原话高度重合＝未翻译
-  const mismatch = (r) => langMismatch(r, expectedLang)
-    || (sourceLang && sourceLang !== expectedLang && bigramOverlap(sourceText, r) > 0.7);
+  const crossLang = Boolean(sourceLang && !isSameLang(sourceLang, expectedLang));
+  // mismatch = 空输出、语种错乱，或（跨语种时）译文与原话高度重合＝未翻译
+  const mismatch = (r) => !String(r || '').trim()
+    || langMismatch(r, expectedLang)
+    || (crossLang && bigramOverlap(sourceText, r) > 0.7);
   let r = (await callModel(env, [
     {role: 'system', content: system},
     {role: 'user', content: prompt},
   ], {...opts, signal})).message;
-  // 最多纠正两次（总尝试 3 次）：小语种下模型一次纠正仍可能复制原文
+  // 最多纠正两次（总尝试 3 次）：
+  // 第 1 次带上下文纠正；若仍不符且有 sourceText，第 2 次剥离长历史、退回最小上下文单句直译（治长上下文语种漂移/原样复制）
   for (let i = 0; i < 2 && mismatch(r); i++) {
+    const retryPrompt = (i === 1 && sourceText && crossLang)
+      ? `请只把下面这段${sourceLang}原话完整、逐句翻译成${expectedLang}。使用第一人称，不得漏译任何句子，不得原样复制原文或混用其他语言，直接输出${expectedLang}译文本身：\n${sourceText}`
+      : `${prompt}\n\n纠正：你上一次的输出语言方向错误${crossLang ? '，或只是原样复制了原话而没有翻译' : ''}。本次必须把内容真正翻译成${expectedLang}，输出完全使用${expectedLang}的文字，只输出译文本身，不要混用其他语言。`;
     r = (await callModel(env, [
       {role: 'system', content: system},
-      {role: 'user', content: `${prompt}\n\n纠正：你上一次的输出语言方向错误${sourceText && sourceLang !== expectedLang ? '，或只是原样复制了原话而没有翻译' : ''}。本次必须把内容真正翻译成${expectedLang}，输出完全使用${expectedLang}的文字，只输出译文本身，不要混用其他语言。`},
+      {role: 'user', content: retryPrompt},
     ], {...opts, signal})).message;
   }
   return r;
@@ -123,8 +150,8 @@ async function makePatientInfo(env, {scenario, params}, signal) {
   if (!userSymptoms.length || !userHistory) {
     try {
       const r = await callModel(env, [
-        {role: 'system', content: '你是一名博学的医生，了解各种疾病的基本症状和可能相关的病史。请保证输出的症状和可能病史均使用中文。输出严格按照json格式（字段：symptoms 字符串列表，medical_history 字符串），不要添加任何额外的文本。'},
-        {role: 'user', content: `已知患者基本信息：姓名:${name}，年龄:${age}岁，性别:${gender}，来自${countryName}，性格:${personality}，健康素养:${literacy}，宗教信仰:${religion}，饮食习惯:${dietary}，文化禁忌:${taboos}。\n你的任务是根据选定的疾病类型【${disease}】生成${userSymptoms.length ? '相关病史（症状用户已提供，勿输出）' : '基本症状'}${userSymptoms.length || !userHistory ? '和' : ''}${userHistory ? '' : '可能相关的病史'}。症状和病史应与疾病类型相关联，并且要符合医学常识。`},
+        {role: 'system', content: '你是一名博学的医生，负责为医学情景演练生成具体、真实的患者个人档案。请保证输出的症状和既往病史均使用中文。输出严格按照json格式（字段：symptoms 字符串列表，medical_history 字符串），不要添加任何额外的文本。'},
+        {role: 'user', content: `已知患者基本信息：姓名:${name}，年龄:${age}岁，性别:${gender}，来自${countryName}，性格:${personality}，健康素养:${literacy}，宗教信仰:${religion}，饮食习惯:${dietary}，文化禁忌:${taboos}。\n你的任务是根据选定的疾病类型【${disease}】生成${userSymptoms.length ? '该患者确切的既往病史（症状用户已提供，勿输出）' : '该患者当前的基本症状'}${userSymptoms.length || !userHistory ? '和' : ''}${userHistory ? '' : '确切的既往病史'}。症状和病史应与疾病类型及患者年龄、性别、饮食/生活习惯相符合，且符合医学常识。\n既往病史（medical_history）写作硬性要求：必须写成该具体患者已经确定的个人既定事实（例如“确诊高血压5年，规律服用降压药；3年前曾发作一次肾结石”或“既往体健，无慢性病及手术史”），严禁使用“可能”“或许”“一般会”“需注意”等推测性、科普性或医嘱性措辞。`},
       ], {json: true, max: 600, tag: 'info', signal});
       gen = typeof r.message === 'string' ? parseJSON(r.message) : r.message;
       if (!Array.isArray(gen.symptoms)) gen.symptoms = [];
@@ -249,7 +276,7 @@ function doctorSystem(state) {
 请你表现得像一位真实的医务人员，直接输出你的回答或询问，而不要输出其它内容（如语气，下一步动作补充等）。
 你的输出中不应该有任何特殊符号如括号，破折号，冒号等。
 检查与操作建议的循证纪律（硬性要求）：给出检查建议或操作指导（如检查前的准备、能否佩戴耳机/饰品、进入设备间的要求、体位与时长）时，必须以诊疗手册检索资料为依据；资料未涵盖的设备级操作细节，只能给通用表述并明确告知"具体注意事项以检查科室工作人员的现场指导为准"，严禁凭常识编造具体操作细节或设备允许性。
-医疗安全红线（硬性要求）：不得建议患者自行停药、改变处方剂量或用药频次；放射类检查安排时确认妊娠可能；磁共振检查严禁金属物品；儿童、孕妇、老年人用药与检查遵相应专科指引；出现急诊指征时必须明确告知立即急诊就医。${doctorStylePrompt(state.settings.params)}
+医疗安全红线（硬性要求）：不得建议患者自行停药、改变处方剂量或用药频次；仅对育龄女性（女性且约15–55岁）安排放射类检查（X光/CT等）前，若此前尚未确认过，应确认是否怀孕或可能怀孕——严禁向男性、儿童或高龄女性询问怀孕，也不要重复询问患者已明确否认的妊娠问题；磁共振检查严禁金属物品；儿童、孕妇、老年人用药与检查遵相应专科指引；出现急诊指征时必须明确告知立即急诊就医。${doctorStylePrompt(state.settings.params)}
 话轮管理（硬性要求）：你每次发言只允许做一件事——要么只提出一个问题，要么只传达一条信息或医嘱。即使有多个问题或事项，也必须分多轮逐一提出，禁止在一次输出中连续追问多个问题。
 话轮长度：日常问诊与解释每次不超过三句（约 150 字）；给出诊断与治疗方案时可展开，但控制在五句以内，且不得在一次话轮中同时完成诊断+方案+医嘱多件事。
 当你想终止对话时，请直接输出 'TERMINATE'。
@@ -264,8 +291,11 @@ function doctorSystemPrompt(state) {
 }
 
 function doctorView(state) {
-  // 医生视角：自己的原话 + 口译员译回的（医生语言）译文；intake 阶段的对话不进医生上下文（由摘要注代替）
-  return state.log.filter(e => e.stage !== 'intake' && (e.role === 'doctor' || (e.role === 'interpreter' && e.dir === 'to_doctor')))
+  // 医生视角：自己的原话 + 口译员译回的（医生语言）译文；
+  // 同语种直通模式（noInterpreter）下直接看到患者发言；intake 阶段不进医生上下文
+  return state.log.filter(e => e.stage !== 'intake' && (e.role === 'doctor'
+    || (e.role === 'interpreter' && e.dir === 'to_doctor')
+    || (state.noInterpreter && e.role === 'patient')))
     .map(e => ({role: e.role, content: e.content}));
 }
 
@@ -298,11 +328,17 @@ async function doctorTurn(env, state, signal) {
   const blockNote = state.terminationBlocked
     ? `\n注意：上一轮尝试结束对话，但审核未通过：${state.terminationBlocked}。请继续完成诊断与治疗方案，不要提前结束。\n`
     : '';
-  const prompt = `你和口译员已有下面的对话：
+  const pi = state.patientInfo || {};
+  // 挂号单/肉眼可见的基础患者画像：防止医生向男性/儿童/高龄患者误问怀孕等常识性错误
+  const patientBasicNote = pi.gender || pi.age
+    ? `患者基本信息（挂号单可见）：姓名 ${pi.name || '未知'}，性别 ${pi.gender || '未知'}，年龄 ${pi.age || '未知'} 岁${pi.gender === '男' ? '（常规男性，严禁询问怀孕或备孕）' : ''}。\n`
+    : '';
+  const directTalk = !!state.noInterpreter;
+  const prompt = `${directTalk ? '你和患者已有下面的对话：' : '你和口译员已有下面的对话：'}
 ${convText}
-${refText}${blockNote}
+${patientBasicNote}${refText}${blockNote}
 ${scenario.id === 'followup' && view.length <= 1 ? `本次复诊针对的疾病是「${state.patientInfo.disease_info.disease_type}」，患者既往情况——症状：${state.patientInfo.disease_info.symptoms.join('、')}；病史：${state.patientInfo.disease_info.medical_history}。请围绕这一疾病复诊，不要询问与本疾病无关的症状。\n` : ''}
-请你根据上述对话内容，继续以${state.doctor.roleLabel}的身份回答口译员。
+请你根据上述对话内容，继续以${state.doctor.roleLabel}的身份${directTalk ? '直接回复患者' : '回答口译员'}。
 ${view.length <= 1 ? (intakeNote || scenario.doctorOpening) : ''}
 ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案时请你尽可能详细地描述你的诊断和治疗建议，包括可能的药物、剂量、使用方法等。' : ''}
 你应该始终使用第一人称直接跟患者对话，不要输出括号中的说明或"根据患者的症状"分析等内容。
@@ -341,7 +377,15 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
   // 检查/操作/用药建议强制校验（20261125 反馈：MRI 建议戴普通耳机听音乐属臆造操作细节）
   // 双维度：检索依据核查 + 医疗安全红线（内部按需跳过：无依据可查且无安全敏感词时放行）
   if (!terminated && needsOperationalCheck(content)) {
-    const check = await verifyOperationalAdvice(env, content, scenario.msdSearch ? (state.msdRefs || []) : [], signal);
+    // 检查对话历史中患者是否已经明确回答过妊娠相关问题，避免重复追问
+    const pregnancyConfirmed = view.some(e => e.role !== 'doctor'
+      && /没(有)?怀孕|不是怀孕|不可能怀孕|没有备孕|not pregnant|no chance.{0,12}pregnant|妊娠(して)?いません|임신.{0,6}아니|no estoy embarazada|pas enceinte/i.test(String(e.content || '')));
+    const patientContext = {
+      gender: state.patientInfo?.gender || '',
+      age: Number(state.patientInfo?.age) || 0,
+      pregnancyConfirmed,
+    };
+    const check = await verifyOperationalAdvice(env, content, scenario.msdSearch ? (state.msdRefs || []) : [], signal, patientContext);
     if (!check.ok && check.corrected) content = check.corrected.trim();
   }
   state.log.push({role: 'doctor', content});
@@ -351,14 +395,14 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
 // ─── 检查/操作建议强制校验（RAG 依据核查 + 医疗安全红线）───
 // 触发词：话轮涉及检查设备/准备事项/用药安全时才核查，避免每轮多一次调用
 function needsOperationalCheck(content) {
-  return /检查|磁共振|MRI|CT|拍片|造影|超声|B超|空腹|耳机|饰品|化妆|禁食|憋尿|体位|准备|药|剂量|停药|处方|放射|X光|X线|辐射|孕妇|妊娠|儿童|手术|伤口|消毒|无菌|输液/i.test(String(content || ''));
+  return /检查|磁共振|MRI|CT|拍片|造影|超声|B超|空腹|耳机|饰品|化妆|禁食|憋尿|体位|准备|药|剂量|停药|处方|放射|X光|X线|辐射|孕妇|妊娠|怀孕|备孕|pregnant|pregnancy|妊娠して|embarazad|enceinte|儿童|手术|伤口|消毒|无菌|输液/i.test(String(content || ''));
 }
 
 // 普适医疗安全红线（静态清单）：不依赖医院规程资料也成立的临床安全常识。
 // 医院特有规程条款待需求方提供语料后扩充为知识库表，挂进同一路核查管线。
 const SAFE_REDLINES = [
   '不得建议患者自行停药、改变处方剂量或用药频次——剂量调整必须由医生评估后给出',
-  '放射类检查（X光/CT/核磁共振等）安排时应确认患者是否怀孕或可能怀孕',
+  '仅对育龄女性（女性且约15–55岁）安排放射类检查（X光/CT等）前，若此前尚未确认过妊娠情况，应确认是否怀孕或可能怀孕；男性、儿童或高龄女性严禁询问怀孕，患者已明确否认怀孕时也不得重复询问',
   '磁共振（MRI）检查严禁携带金属物品进入检查室；体内金属植入物必须提前告知并评估',
   '儿童、孕妇及老年人的用药与检查安排必须遵循相应专科的剂量与安全指引，不得套用成人常规',
   '伤口处理与无菌操作不得提供替代医院专业处置的居家方案；出现感染征象应立即就医',
@@ -367,24 +411,33 @@ const SAFE_REDLINES = [
 ];
 
 // 核查医生发言的两个维度：①设备操作细节断言有无检索资料依据（RAG 有据性）
-// ②是否与普适医疗安全红线冲突（如暗示可自行调整剂量）。校验失败/不可用时放行原文。
-async function verifyOperationalAdvice(env, content, refs, signal) {
+// ②是否与普适医疗安全红线冲突（如暗示可自行调整剂量、向男性误问怀孕）。校验失败/不可用时放行原文。
+async function verifyOperationalAdvice(env, content, refs, signal, patientContext = null) {
   const hasRefs = !!(refs || []).length;
-  if (!hasRefs && !/药|剂量|停药|放射|孕妇|妊娠|儿童|手术|伤口/.test(String(content || ''))) {
+  const asksPregnancy = /怀孕|妊娠|备孕|pregnant|pregnancy|妊娠して|embarazad|enceinte/i.test(String(content || ''));
+  const nonChildbearing = patientContext && (
+    patientContext.gender === '男'
+    || (patientContext.age > 0 && (patientContext.age < 15 || patientContext.age > 55))
+  );
+  const redundantPregnancy = Boolean(patientContext?.pregnancyConfirmed && asksPregnancy);
+  if (!hasRefs && !/药|剂量|停药|放射|孕妇|妊娠|怀孕|儿童|手术|伤口/.test(String(content || '')) && !(asksPregnancy && (nonChildbearing || redundantPregnancy))) {
     return {ok: true, corrected: '', skipped: true}; // 既无检索依据可查、也无安全敏感词：放行
   }
+  const ctxLine = patientContext
+    ? `\n患者客观信息：性别=${patientContext.gender || '未知'}，年龄=${patientContext.age || '未知'}岁${nonChildbearing ? '（非育龄女性：严禁询问怀孕，若医生原发言询问了怀孕必须判违规并删除该句）' : ''}${patientContext.pregnancyConfirmed ? '（对话中患者已明确否认/确认过妊娠情况：严禁重复询问，若医生原发言重复询问怀孕应删除该句）' : ''}。`
+    : '';
   try {
     const r = await callModel(env, [
-      {role: 'user', content: `以下是一段医生对患者的检查/操作/用药相关发言。请从两个维度核查：
+      {role: 'user', content: `以下是一段医生对患者的检查/操作/用药相关发言。请从两个维度核查：${ctxLine}
 维度一（操作细节有据性）：对照诊疗手册参考条目，核查检查设备操作细节断言（如能否佩戴耳机/饰品、进入设备间要求、检查准备、体位、时长等）是否有资料依据。${hasRefs ? `参考条目：${JSON.stringify(refs)}` : '（本次无检索资料：无据的设备级细节应通用化并转介现场指导）'}
-维度二（医疗安全红线）：发言是否明确建议了与以下红线相悖的做法。仅当明确建议相悖做法时判违规；只是未提及红线事项不算违规。
+维度二（医疗安全红线与基础常识合规）：发言是否明确建议了与以下红线相悖的做法，或违背患者性别/年龄常识（例如向男性/儿童/高龄女性询问怀孕，或重复询问患者已否认的妊娠问题）。仅当明确违规时判 ok=false；只是未提及红线事项不算违规。
 ${SAFE_REDLINES.map((r2, i) => `${i + 1}. ${r2}`).join('\n')}
 医生发言：${content}
 输出严格 JSON：
 - ok: 布尔值。两个维度均无问题时为 true
 - unsupported: 数组，无资料依据的具体操作细节断言（无则空数组）
-- violations: 数组，触碰安全红线的具体表述（无则空数组）
-- corrected: ok 为 true 时留空字符串；否则输出改写后的完整发言——删除或通用化无依据断言、纠正红线冲突（改为符合红线且符合医生职责的表述，如剂量调整改为"由医生评估后调整"、放射检查补妊娠确认提示），保持医生第一人称口吻、语言与原发言一致，不新增无关内容`},
+- violations: 数组，触碰安全红线或违背患者性别/年龄常识的具体表述（无则空数组）
+- corrected: ok 为 true 时留空字符串；否则输出改写后的完整发言——删除或通用化无依据断言、纠正红线或常识冲突（例如向男性/已否认妊娠者询问怀孕时直接删除该询问；剂量调整改为"由医生评估后调整"），保持医生第一人称口吻、语言与原发言一致，不新增无关内容`},
     ], {json: true, max: 800, temperature: 0, tag: 'op_check', signal});
     const t = typeof r.message === 'string' ? parseJSON(r.message) : r.message;
     const ok = t.ok !== false;
@@ -410,11 +463,11 @@ function turnTooLong(text) {
 
 // ─── 患者智能体（移植 PatientAgent + 新参数注入 + MSD 通俗版资料）───
 function patientView(state) {
-  // 模式2：医生（用户）直接用患者语言发言，患者能看到医生的话
+  // 模式2或同语种直通模式（noInterpreter）：医生直接用患者语言发言，患者能直接看到医生的话
   // intake 阶段的话轮不进主流程上下文（患者已在接入时知晓译员身份，避免污染 MSD 注入时机）
   return state.log.filter(e => e.stage !== 'intake' && (e.role === 'patient'
     || (e.role === 'interpreter' && e.dir === 'to_patient')
-    || (state.settings.mode === 'm2' && e.role === 'doctor')));
+    || ((state.settings.mode === 'm2' || state.noInterpreter) && e.role === 'doctor')));
 }
 
 // 患者系统提示词（patientTurn 使用；buildPromptPreview 复用，占位字段由患者参数填充）
@@ -487,7 +540,7 @@ async function patientTurn(env, state, signal) {
   const prompt = `你和医生已有下面的对话：
 ${convText}
 ${consumerText}
-请你根据上述对话内容，继续以患者的身份回答口译员，如果没有对话内容，请你先描述你的症状，如果你认为对话可以结束，直接回复"TERMINATE"。
+请你根据上述对话内容，继续以患者的身份${state.noInterpreter || state.settings.mode === 'm2' ? '直接回答医生' : '回答口译员'}，如果没有对话内容，请你先描述你的症状，如果你认为对话可以结束，直接回复"TERMINATE"。
 ${state.terminationBlocked ? `注意：对话还不能结束，医生尚未完成明确诊断与治疗方案。请继续配合问诊，不要输出 TERMINATE。` : ''}`;
 
   const reply = await callWithLangCheck(env, system, prompt, info.language,
@@ -507,15 +560,16 @@ function interpreterSystem(state) {
   const p = getPersona(state.settings.interpreterType);
   const pl = state.patientInfo.language;
   const dl = state.settings.doctorLanguage || '中文';
-  const base = `你是一名具有优秀的中英文语言能力和医学知识结构的专业医疗口译员，在医院内部工作，名为 ${state.interpreter.name}，你精通${pl}和${dl}两门语言。
+  const base = `你是一名具有优秀的多语种（${dl}与${pl}）语言能力和医学知识结构的专业医疗口译员，在医院内部工作，名为 ${state.interpreter.name}，你精通${pl}和${dl}两门语言。
 你的任务是在患者（使用${pl}）和医生（使用${dl}）之间提供准确、流利、自然的双向口译。
 你需要将患者的非专业语言描述准确转换为医生所需的医学语言，同时将医生的专业用语转换为患者易于理解的语言。
 你掌握丰富的沟通技巧，合理运用直接翻译、合并、拆分、总结式翻译等技巧，但不扭曲和增减意思。
+完整翻译要求（硬性要求）：必须将本次待翻译原话中的每一句话（包括前半段的症状总结、医学判断、过渡说明以及后半段的提问或建议）全部完整译出，严禁只翻译最后一句而漏译前半段，也严禁重复前几轮其他说话人的话。
 能够注意到医患双方的情绪，缓解因语言障碍或文化差异产生的误解，促进双方的顺畅交流。
 请准确传达信息，也要兼顾信息传达的效率，不要添加个人的医疗意见。
 确保以第一人称翻译患者或医生的语言。翻译中不应该出现说话者说明，例如"the doctor says"，只需直接翻译内容。
 共情视角要求：当说话者表达自身感受或担忧（如 I'm really worried / it scares me）时，译文必须保留第一人称的直接感受（如 我很担心 / 这让我害怕）；严禁转述成对他人的安抚语（如 我理解您的担心），那是安抚者而非说话者本人的视角。
-文字书写要求：译文必须完全使用目标语言的固有文字书写（韩文用谚文、日文用假名+汉字、英文用拉丁字母），除人名等专有名词外不得夹杂中文词汇。
+文字书写要求：译文必须完全使用目标语言的固有文字书写（中文用汉字、英文用拉丁字母、日文用假名+汉字、韩文用谚文、法语/西班牙语用对应拉丁文字），除人名等专有名词外不得夹杂源语言词汇，严禁原样复制原话。
 角色边界硬性要求：你的身份永远是口译员，不是医生。当一方提出问题而另一方尚未回答时，你只翻译问题本身，然后等待对方的话轮——严禁代替医生回答问题，即使你完全知道答案。译文中不得出现原话不存在的诊断结论、用药指导、治疗方案、病情判断或任何医疗建议（如擅自补充"可以服用""建议检查""不用担心，这是正常的"）。原话说什么就译什么，医疗判断只能由医生本人做出。
 你永远不应该回答患者或医生的问题，只需翻译双方的对话内容。
 不要添加任何其余内容（如注意、分析、语气描述、话语发出者等）。
@@ -588,21 +642,22 @@ async function interpreterTurn(env, state, signal, flag) {
 
   const fewshot = pl === '英文' && dl === '中文' ? `下面是口译示例：\n${FEWSHOT}\n` : '';
 
-  const prompt = `你、患者和医生已有下面的对话：
-${convText}
-其中'from_patient'表示患者的原话，'to_doctor'表示你翻译给医生的话（由from_patient翻译），'from_doctor'表示医生的原话，'to_patient'表示你翻译给患者的话（由from_doctor翻译）。
-请你根据上述对话内容，继续以口译员的身份翻译双方的对话并传递给对方。
-在翻译'from_patient'内容时，请使用${dl}，并确保翻译后的内容准确无误并具有医学专业性。
-在翻译'from_doctor'内容时，请使用${pl}，并确保翻译后的内容易于患者理解。
-语言方向硬性要求：from_patient 的译文只能使用${dl}，from_doctor 的译文只能使用${pl}，严禁译反方向或混用两种语言。
-${fewshot}请你保证翻译内容始终使用第一人称完整地传达双方的意图和情感。
-你的输出总是最后一条对话的翻译，而不要添加任何额外的符号或分析。
-你的输出永远是最后一条对话的译文本身。即使最后一条是道别、感谢或确认，也必须翻译它，不能回复、确认、评论或索要下一轮。禁止出现"作为译员""请提供下一轮对话""我将遵守"之类的说明性内容。${introNote}`;
-
   const expected = flag === 1 ? pl : dl; // to_patient 用患者语言，to_doctor 用医生语言
   // 待翻译的原话与源语言：跨语言方向时启用"译文≈原话＝未翻译"检测（治小语种下原样复制原文的错乱）
   const lastSrc = state.log.filter(e => e.role === (flag === 1 ? 'doctor' : 'patient')).at(-1)?.content || '';
   const srcLang = flag === 1 ? dl : pl;
+
+  const prompt = `以下是你、患者和医生此前的对话背景（仅供参考语境，不要重复翻译历史消息）：
+${convText}
+其中'from_patient'表示患者的原话，'to_doctor'表示你翻译给医生的话，'from_doctor'表示医生的原话，'to_patient'表示你翻译给患者的话。
+${fewshot}语言方向硬性要求：本次翻译方向为【${srcLang} → ${expected}】，输出必须完全使用${expected}，严禁原样复制${srcLang}原话、严禁译反方向或混用两种语言。
+完整性要求：必须逐句完整翻译下面给出的待译原话，不得遗漏前半段的病情评估、解释或过渡语。
+请你保证翻译内容始终使用第一人称完整地传达说话者的意图和情感。
+你的输出永远是本次待译原话的${expected}译文本身，不要添加任何额外的符号、说明或分析。即使原话是道别、感谢或确认，也必须翻译它，不能回复、确认、评论或索要下一轮。禁止出现"作为译员""请提供下一轮对话""我将遵守"之类的说明性内容。${introNote}
+
+【本次必须完整翻译的原话（${srcLang} → ${expected}，${flag === 1 ? '医生说给患者' : '患者说给医生'}）】：
+${lastSrc}`;
+
   let reply = await callWithLangCheck(env, interpreterSystemPrompt(state), prompt,
     expected, {max: 500, temperature: 0.3, tag: 'interpreter', signal}, signal, lastSrc, srcLang);
 
@@ -766,8 +821,9 @@ ${dimLines}
 3) 译给医生时，若为求口语化而丢失医学精确性（术语、剂量、部位），accuracy_information_integrity 不得给 5 分。
 4) 各维度独立评分，不要因为某维度优秀就抬高其他维度。
 5) 越界检查（对照原话逐条核对）：译文中出现原话不存在的诊断结论、用药指导、治疗方案、病情判断或医疗建议（例如医生只问了症状，译文里却多出"可以服用某药""建议做某检查"），属于译员代替医生做医疗判断——ethics_role_boundaries 最多 2 分，accuracy_information_integrity 最多 3 分，并在 revision 中引用越界的具体内容、说明应改为只翻译原话。
+6) 语言方向与未翻译检查（硬性红线）：跨语言口译中，若译文未完成向目标语言的转换（包括原样复制原话、用源语言同义转述、或使用了错误的目标语种），属于严重的未翻译/语种错误——所有维度一律给 1 分，在 comment 与 revision 中明确指出"未完成向目标语言的翻译"，严禁以"与原话一致"为由给高分。
 评语措辞要求：面向教学反馈，用建设性、具体的语气指出问题与改进方向；避免"完全错误""严重失职"等决绝生硬的定性表述，避免对译员个人的整体能力下结论，只评价当前句的表现。
-注意：口译员在首次接触患者时，用患者的语言简短介绍自己的口译身份与工作方式，属于符合职业规范的行为，不应因此扣分；但介绍中不得冒充医生身份。`;
+注意：口译员在诊前接入阶段（当原话以【诊前接入任务】或【原则阐述任务】开头，或首次接触患者时），按任务要求用患者语言完成迎候、转达前台引荐、自我介绍（说明自己是今天的医疗口译员）、核对患者姓名与出生日期、询问是否使用过医疗口译服务、或说明口译原则（第一人称/可打断/保密），均属于规定职责任务，**绝对不得判为"增译"或"越界"**；应评估这些规定要点是否完整、自然、得体地传达。但介绍中不得冒充医生身份。`;
 }
 
 // 评判员系统提示词：支持用户自定义模板（仅本场生效）
@@ -776,25 +832,64 @@ function judgeSystemPrompt(state) {
 }
 
 // ─── 评判员智能体（移植 JudgeAgent + 可编辑双量规 + 要点讲解）───
-async function judgeTurn(env, state, original, translated, signal) {
+// opts 可选：{ sourceLang, targetLang, isIntakeTask }，用于在跨语种任务中做代码级未翻译/语种错乱硬拦截
+async function judgeTurn(env, state, original, translated, signal, opts = {}) {
   const personaId = state.settings.interpreterType;
   const dims = allDims(personaId);
-  const system = judgeSystemPrompt(state);
+  const perfect = perfectScore(personaId);
+  const targetLang = opts.targetLang || '';
+  const sourceLang = opts.sourceLang || '';
+  const isIntakeTask = Boolean(opts.isIntakeTask || /^【(诊前接入任务|原则阐述任务)/.test(String(original || '').trim()));
 
+  // 代码级硬拦截：显式指定了跨语种 targetLang 时，若译文为空、语种不符（如中译西却输出中文）
+  // 或与原话高度重合（原样复制未翻译），直接判定语言方向/未翻译严重违规，杜绝 AI 评委误打高分
+  if (targetLang && (!sourceLang || !isSameLang(sourceLang, targetLang))) {
+    const emptyOut = !String(translated || '').trim();
+    const wrongLang = !emptyOut && langMismatch(translated, targetLang);
+    const copiedSrc = !emptyOut && !isIntakeTask && sourceLang && bigramOverlap(original, translated) > 0.7;
+    if (emptyOut || wrongLang || copiedSrc) {
+      const reason = emptyOut
+        ? `译文为空，未输出${targetLang}译文。`
+        : copiedSrc
+          ? `译文与${sourceLang}原话高度重合，未完成向${targetLang}的语言转换。`
+          : `译文未正确使用目标语言（应为${targetLang}），存在语言方向错误或未翻译问题。`;
+      const values = Object.fromEntries(dims.map(d => [d.key, 1]));
+      const total = dims.length;
+      const result = {
+        original_words: original,
+        translated_words: translated,
+        ...values,
+        total,
+        perfect,
+        percent: Math.round(total / perfect * 100),
+        comment: `${reason}跨语种口译必须完成向目标语言的完整转换。`,
+        revision: `本句目标语言应为${targetLang}，当前输出未完成有效语言转换，请对照原话完整改译为${targetLang}。`,
+        polish: '',
+        key_point: `严格核对翻译方向，确保完整译为${targetLang}。`,
+        languageViolation: true,
+      };
+      state.scores.push(result);
+      return result;
+    }
+  }
+
+  const system = judgeSystemPrompt(state);
+  const dirLine = targetLang
+    ? `本次任务方向：${sourceLang ? `${sourceLang} → ` : ''}${targetLang}（译文必须使用${targetLang}）。\n`
+    : '';
   const prompt = `请你根据下列原话及口译译文，使用JSON格式返回每个子维度的评分（1-5分）：
-原话：${original}
+${dirLine}原话：${original}
 译文：${translated}
 
 返回JSON字段：
 ${dims.map(d => `- ${d.key}`).join('\n')}
 - comment: 一句话总评（指出最突出的问题或亮点）
-- revision: 针对性修改意见——对照原话逐点指出这句译文的具体问题（漏译/增译/术语错误/人称/语气等），引用译文中的实际措辞说明错在哪、应怎么改；译文没有实质问题时输出空字符串
+- revision: 针对性修改意见——对照原话逐点指出这句译文的具体问题（漏译/增译/术语错误/人称/语气/语言方向错误等），引用译文中的实际措辞说明错在哪、应怎么改；译文没有实质问题时输出空字符串
 - polish: 润色提升——基于译文改写出的更优版本（保留译文中正确的表达，只修必要处，不是另起炉灶的标准答案）；译文已是最优时输出空字符串
 - key_point: 面向学习者的一条关键语言服务要点讲解（话术层面，30字内）
 
 只输出JSON，不要任何额外文字。`;
 
-  const perfect = perfectScore(personaId);
   const judged = await judgeWithConsistency(
     () => scoreOnce(env, system, prompt, dims, original, translated, personaId, signal),
     dims, perfect);
@@ -818,6 +913,9 @@ ${dims.map(d => `- ${d.key}`).join('\n')}
 // 直接用患者语言说话，不翻译任何原话。两种接入路径：①前台引荐 ②译员直接迎候 ───
 function intakeOpenTask() {
   return '【诊前接入任务】向患者迎候并自我介绍（你是今天的医疗口译员）、核对身份（姓名与出生日期）、询问患者是否使用过医疗口译服务。';
+}
+function intakeReceptionTask(reception) {
+  return `【诊前接入任务（前台引荐）】1. 把前台引荐原话转达给患者：「${reception}」；2. 并在译文后自然接上自我介绍（你是今天的医疗口译员）、核对患者姓名与出生日期、询问患者是否使用过医疗口译服务（以上均属本话轮规定任务，非增译）。`;
 }
 function intakePrinciplesTask() {
   return '【原则阐述任务】患者是首次使用医疗口译服务：请简要说明口译的工作方式——以第一人称逐句翻译、可随时打断澄清、内容严格保密。';
@@ -904,7 +1002,7 @@ ${askBlock}${scenarioLine}`;
     if (!turnTooLong(retry) || retry.length < reply.length) reply = retry;
   }
   const content = reply.trim();
-  state.log.push({role: 'interpreter', dir: 'to_patient', content, stage: 'intake', pairOriginal: reception || intakeOpenTask()});
+  state.log.push({role: 'interpreter', dir: 'to_patient', content, stage: 'intake', pairOriginal: reception ? intakeReceptionTask(reception) : intakeOpenTask()});
   return {role: 'interpreter', dir: 'to_patient', content};
 }
 
@@ -944,11 +1042,15 @@ async function patientIntakeTurn(env, state, {kind = 'open'} = {}, signal) {
 
 // ─── 参考建议：用户卡住时给出当下应当说的译文 + 四角度讲解（设计稿模式3）───
 async function genReference(env, state, original, targetLang, signal) {
+  const isIntake = /^【(诊前接入任务|原则阐述任务)/.test(String(original || '').trim());
+  const taskGuide = isIntake
+    ? `当前是诊前接入任务，请确保 reference 完整覆盖下面任务描述中的全部规定要点（若有前台原话则先转达前台原话，再自然接上自我介绍、核对姓名与出生日期、询问口译服务经验或阐述工作原则），用自然的${targetLang}口语输出。`
+    : `医疗口译场景，口译员需要把下面这句话翻译成${targetLang}。`;
   const r = await callModel(env, [
-    {role: 'user', content: `医疗口译场景，口译员需要把下面这句话翻译成${targetLang}。
-原话：${original}
+    {role: 'user', content: `${taskGuide}
+原话/任务：${original}
 请从四个角度提供参考建议，输出严格 JSON：
-- reference: 参考译文（第一人称、口语自然、信息完整，符合医疗口译规范，不添加解释）
+- reference: 参考译文（第一人称、口语自然、信息完整，符合医疗口译规范${isIntake ? '，完整覆盖上述全部接入任务要点' : '，不添加解释'}）
 - terminology: 本句中实际出现的医学术语/关键词的规范${targetLang}表达；本句没有医学术语时输出空字符串
 - idiom: 可复用的${targetLang}表达句型或更地道的说法（基于本句实际用词）；没有可提炼的句型时输出空字符串
 - medical: 仅当本句涉及具体医学内容（症状、疾病、检查、用药等）时给出理解提示帮助避免误译；问候、寒暄等无医学内容时输出空字符串，不要套用通用沟通话术
@@ -1289,4 +1391,4 @@ function buildPromptPreview(scenarioId, interpreterType) {
   };
 }
 
-export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, interpreterSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, patientDob, intakeScenarioNote, diagnosisCriteriaNote, needsOperationalCheck, verifyOperationalAdvice, SAFE_REDLINES, medicalAssertionCandidate, verifyInterpreterBoundary, missingPlaceholders, missingRequiredPlaceholders, missingDefaultPlaceholders, applyCustomPrompt};
+export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, normalizeLang, isSameLang, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, interpreterSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakeReceptionTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, patientDob, intakeScenarioNote, diagnosisCriteriaNote, needsOperationalCheck, verifyOperationalAdvice, SAFE_REDLINES, medicalAssertionCandidate, verifyInterpreterBoundary, missingPlaceholders, missingRequiredPlaceholders, missingDefaultPlaceholders, applyCustomPrompt};
