@@ -1,0 +1,165 @@
+// 医疗现场 Copilot Phase 1 专项测试
+// 覆盖：① 白名单隐私网关 0 字节泄露（姓名/手机号/检验数值/个人诊断绝不出现在发往云端的请求中）
+//      ② 本地双语术语库精确匹配 + 中文同音纠错 + 英文模糊纠错 + 科室热词导出
+//      ③ 诊前跨文化与高风险提示卡（纯本地）
+//      ④ Copilot HTTP API 端到端 & 严禁现场语音回退云端 ASR 的硬护栏
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {startServer, post} from './helpers.mjs';
+import {extractSafeTags} from '../src/privacy.mjs';
+import {matchTerms, getHotwords, glossarySize} from '../src/glossary.mjs';
+import {buildPreVisitBrief, assessPatientRisk} from '../src/copilot.mjs';
+
+function mockLLM(handler) {
+  return new Promise(resolve => {
+    const server = http.createServer((req, res) => {
+      const chunks = [];
+      req.on('data', c => chunks.push(c));
+      req.on('end', () => {
+        const rawBody = Buffer.concat(chunks).toString('utf8');
+        const out = handler(JSON.parse(rawBody), rawBody);
+        res.writeHead(200, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({
+          choices: [{message: {content: typeof out === 'string' ? out : JSON.stringify(out)}, finish_reason: 'stop'}],
+        }));
+      });
+    });
+    server.listen(0, '127.0.0.1', () => {
+      const {port} = server.address();
+      resolve({
+        env: {AMI_BASE_URL: `http://127.0.0.1:${port}`, AMI_API_KEY: 'test', AMI_MODEL: 'mock'},
+        close: () => new Promise(r => server.close(r)),
+      });
+    });
+  });
+}
+
+test('白名单隐私网关：姓名、手机号、检验数值、具体诊断原文绝不进入 safeTags', () => {
+  const sensitiveText = '患者王大明，男，58岁，电话13812345678，昨日肌酐342 μmol/L、空腹血糖14.2，确诊IgA肾病。穆斯林目前斋月期间，常喝西柚汁，长期吃降压药，明天要做增强CT。';
+  const res = extractSafeTags(sensitiveText);
+  const joined = res.safeTags.join('|');
+
+  // 隐私与生物信息必须 0 泄露
+  assert.ok(!joined.includes('王大明'), '不得包含姓名');
+  assert.ok(!joined.includes('13812345678'), '不得包含电话');
+  assert.ok(!joined.includes('342'), '不得包含检验数值');
+  assert.ok(!joined.includes('14.2'), '不得包含血糖数值');
+  assert.ok(!joined.includes('IgA'), '不得包含具体诊断原文');
+  assert.equal(res.rawDropped, true);
+
+  // 公开白名单通用标签应准确命中
+  assert.ok(res.safeTags.includes('男性患者'));
+  assert.ok(res.safeTags.includes('中老年患者'));
+  assert.ok(res.safeTags.includes('伊斯兰教（斋月期间）'));
+  assert.ok(res.safeTags.includes('常喝西柚汁'));
+  assert.ok(res.safeTags.includes('涉及放射类影像检查（CT/X光）'));
+  assert.ok(res.safeTags.includes('涉及造影剂检查'));
+});
+
+test('assessPatientRisk 发往云端大模型的请求体 0 字节包含敏感原文', async t => {
+  let capturedRaw = '';
+  const m = await mockLLM((_body, raw) => {
+    capturedRaw = raw;
+    return {
+      reminders: ['注意斋月服药时间与西柚汁相互作用'],
+      highRisks: ['造影剂检查前核对过敏史与肾功能'],
+      keyPhrases: [{zh: '请问您平时喝西柚汁吗？', en: 'Do you regularly drink grapefruit juice?'}],
+    };
+  });
+  t.after(() => m.close());
+
+  const sensitiveText = '李建国，男，62岁，病历号MR998877，空腹血糖15.8，肌酐410，确诊慢性肾衰竭，穆斯林斋月期间，平时喝西柚汁，准备做磁共振。';
+  const out = await assessPatientRisk(m.env, {freeText: sensitiveText, role: 'interpreter'});
+
+  assert.ok(capturedRaw.length > 0, '应仅携带白名单标签调用云端');
+  for (const secret of ['李建国', 'MR998877', '15.8', '410', '慢性肾衰竭']) {
+    assert.ok(!capturedRaw.includes(secret), `发往云端的请求体严禁出现敏感信息：${secret}`);
+  }
+  assert.ok(capturedRaw.includes('伊斯兰教（斋月期间）'));
+  assert.ok(capturedRaw.includes('常喝西柚汁'));
+  assert.ok(out.llmInsights?.reminders?.length >= 1);
+  assert.ok(out.riskAlerts.some(r => r.title.includes('MRI')));
+});
+
+test('本地双语术语引擎：支持精确匹配、中文同音纠错、英文模糊纠错与科室热词导出', () => {
+  assert.ok(glossarySize() >= 30, '初始双语医学词典应包含高频术语');
+
+  // 1) 中文同音错字纠错（身较痛→肾绞痛、雪尿→血尿、造影记→造影剂）
+  const fuzzyZh = matchTerms('患者昨晚突发严重身较痛，小便有雪尿，检查可能需要打造影记。', {dept: '泌尿外科', role: 'interpreter'});
+  const zhNames = fuzzyZh.map(x => x.zh);
+  assert.ok(zhNames.includes('肾绞痛'), '应同音纠错命中肾绞痛');
+  assert.ok(zhNames.includes('血尿'), '应同音纠错命中血尿');
+  assert.ok(zhNames.includes('造影剂'), '应同音纠错命中造影剂');
+  assert.equal(fuzzyZh.find(x => x.zh === '肾绞痛').corrected, true);
+
+  // 2) 英文精确 + 编辑距离模糊纠错（hydronephrosys → hydronephrosis）
+  const fuzzyEn = matchTerms('We should check for hydronephrosys and hematuria first.', {dept: '泌尿外科', role: 'doctor'});
+  assert.ok(fuzzyEn.some(x => x.zh === '肾积水' && x.corrected === true), '应模糊纠错命中肾积水');
+  assert.ok(fuzzyEn.some(x => x.zh === '血尿' && x.corrected === false), '应精确命中血尿');
+  assert.ok(fuzzyEn[0].doctorTip.length > 0, '医生视角术语卡应含外语表达参考');
+
+  // 3) 科室热词导出
+  const hot = getHotwords('泌尿外科');
+  assert.ok(hot.includes('肾绞痛') && hot.includes('renal colic'));
+});
+
+test('诊前跨文化提示卡（纯本地）：准确识别宗教/饮食/禁忌冲突与临床红线', () => {
+  const brief = buildPreVisitBrief({
+    profile: {religion: '伊斯兰教（斋月期间）', diet: '常喝西柚汁', taboos: '不接受异性医护身体接触', gender: '女', age: 32},
+    freeText: '准备安排平扫CT并长期服用降压药',
+  });
+  assert.ok(brief.cultureAlerts.some(c => c.tag === '伊斯兰教（斋月期间）'));
+  assert.ok(brief.cultureAlerts.some(c => c.tag === '常喝西柚汁'));
+  assert.ok(brief.cultureAlerts.some(c => c.tag === '不接受异性医护身体接触'));
+  assert.ok(brief.riskAlerts.some(r => r.title.includes('妊娠确认')), '育龄女性+放射检查应触发妊娠确认高风险预警');
+  assert.ok(brief.riskAlerts.some(r => r.title.includes('斋月')), '斋月+长期用药应触发用药冲突预警');
+});
+
+test('Copilot API 端到端 & 严禁现场语音回退云端 ASR 隐私护栏', async t => {
+  const s = await startServer();
+  t.after(() => s.stop());
+
+  // 1) /api/copilot/brief
+  const rBrief = await post(s.base, '/api/copilot/brief', {
+    profile: {religion: '耶和华见证人', department: '泌尿外科'},
+  });
+  assert.equal(rBrief.status, 200);
+  const bData = await rBrief.json();
+  assert.ok(bData.cultureAlerts.some(c => c.tag === '耶和华见证人'));
+
+  // 2) /api/copilot/terms
+  const rTerms = await post(s.base, '/api/copilot/terms', {text: '身较痛伴雪尿', dept: '泌尿外科', role: 'interpreter'});
+  assert.equal(rTerms.status, 200);
+  const tData = await rTerms.json();
+  assert.ok(tData.terms.some(x => x.zh === '肾绞痛'));
+
+  // 3) /api/copilot/hotwords
+  const rHot = await fetch(s.base + '/api/copilot/hotwords?dept=' + encodeURIComponent('泌尿外科'));
+  assert.equal(rHot.status, 200);
+  const hData = await rHot.json();
+  assert.ok(hData.hotwords.includes('输尿管结石'));
+
+  // 4) /api/copilot/assess（干跑模式下返回脱敏标签与云端通用提醒）
+  const rAssess = await post(s.base, '/api/copilot/assess', {
+    freeText: '王小明，男，55岁，肌酐300，穆斯林斋月期间，常喝西柚汁',
+    role: 'doctor',
+  });
+  assert.equal(rAssess.status, 200);
+  const aData = await rAssess.json();
+  assert.ok(!aData.sentTags.join('|').includes('王小明'));
+  assert.ok(!aData.sentTags.join('|').includes('300'));
+  assert.ok(aData.llmInsights?.reminders?.length >= 1);
+
+  // 5) /api/copilot/asr 未配置本机离线 ASR 时必须返回 503，严禁回退云端
+  const rAsr = await fetch(s.base + '/api/copilot/asr', {method: 'POST', body: 'fake-audio'});
+  assert.equal(rAsr.status, 503);
+  const asrErr = await rAsr.json();
+  assert.ok(asrErr.error.includes('严禁回退云端'));
+
+  // 6) 若 LOCAL_ASR_URL 误配为外部域名，必须 403 拦截
+  const sBad = await startServer({LOCAL_ASR_URL: 'https://cloud.example.com/asr'});
+  t.after(() => sBad.stop());
+  const rAsrBad = await fetch(sBad.base + '/api/copilot/asr', {method: 'POST', body: 'fake-audio'});
+  assert.equal(rAsrBad.status, 403);
+});

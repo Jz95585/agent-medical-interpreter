@@ -62,6 +62,14 @@ const DRY_SAMPLES = {
   dept: JSON.stringify({department: '消化内科'}),
   diagnosis_check: JSON.stringify({diagnosis: '肾结石', treatment: '多饮水，疼痛时服用止痛药', sufficient: true, reason: ''}),
   boundary_check: JSON.stringify({overreach: false, evidence: ''}),
+  copilot_assess: JSON.stringify({
+    reminders: ['提前确认饮食/宗教限制与处方药辅料或服药时间是否冲突', '影像检查前按规范核对禁忌与过敏史'],
+    highRisks: ['若涉及禁食与降压/降糖药同用，须提醒由医生评估调整时间，切勿自行停药'],
+    keyPhrases: [
+      {zh: '请问您目前正在服用哪些药物或保健品？', en: 'What medications or supplements are you currently taking?'},
+      {zh: '检查前的具体注意事项请以检查科室现场指导为准。', en: 'Please follow the radiology staff\'s on-site instructions for exact preparation.'},
+    ],
+  }),
   intake_reception: '王译员，这位是 Olivia Martin，说英文，今天第一次来我们国际门诊看泌尿外科，麻烦你负责接待翻译。',
   intake_open: 'Hello! Please have a seat. I am Wang, the medical interpreter for today\'s visit — I will interpret everything the doctor says. Could you confirm your full name and date of birth? And have you ever worked with a medical interpreter before?',
   intake_principles: 'No problem. Here is how it works: I will interpret the doctor\'s words sentence by sentence in the first person, and do the same for what you tell me. If anything is unclear, you can stop me anytime and I will clarify with the doctor. Everything discussed here is kept strictly confidential.',

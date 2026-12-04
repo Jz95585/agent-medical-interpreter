@@ -6,6 +6,8 @@
 import {err, callModel, parseJSON} from './llm.mjs';
 import {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, buildPromptPreview, tutorAnswer, intakeOpenTask, intakeReceptionTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, missingPlaceholders, missingRequiredPlaceholders, missingDefaultPlaceholders, isSameLang} from './agents.mjs';
 import {createTracker} from './turn-state.mjs';
+import {buildPreVisitBrief, assessPatientRisk} from './copilot.mjs';
+import {matchTerms, getHotwords, glossarySize} from './glossary.mjs';
 import * as msd from './msd.mjs';
 import {recordLessons, lessonsPromptBlock} from './lessons.mjs';
 import {listScripts, getScript, favoriteScript, drawScript} from './script-library.mjs';
@@ -939,6 +941,53 @@ async function route(request, env) {
     // AI 答疑：就演练内容提问，联动 MSD 知识库
     const body = await request.json().catch(() => ({}));
     return json(await askTutor(env, body));
+  }
+
+  // ─── 医疗现场 Copilot 接口（严格隐私边界：原始对话/字幕绝不上云）───
+  if (routeName === 'POST /api/copilot/brief') {
+    const body = await request.json().catch(() => ({}));
+    return json(buildPreVisitBrief({freeText: body.freeText || '', profile: body.profile || {}}));
+  }
+
+  if (routeName === 'POST /api/copilot/assess') {
+    const body = await request.json().catch(() => ({}));
+    const role = body.role === 'doctor' ? 'doctor' : 'interpreter';
+    return json(await assessPatientRisk(env, {
+      freeText: body.freeText || '',
+      profile: body.profile || {},
+      role,
+      signal: request.signal,
+    }));
+  }
+
+  if (routeName === 'POST /api/copilot/terms') {
+    const body = await request.json().catch(() => ({}));
+    const role = body.role === 'doctor' ? 'doctor' : 'interpreter';
+    const terms = matchTerms(body.text || '', {dept: body.dept || '', role, limit: Number(body.limit) || 8});
+    return json({terms, glossarySize: glossarySize()});
+  }
+
+  if (routeName === 'GET /api/copilot/hotwords') {
+    const dept = url.searchParams.get('dept') || '';
+    return json({dept, hotwords: getHotwords(dept), glossarySize: glossarySize()});
+  }
+
+  if (routeName === 'POST /api/copilot/asr') {
+    // 隐私硬护栏：Copilot 现场真人语音严禁发往第三方云端 ASR，只允许转发至本机离线 ASR 服务（Phase 2 sherpa-onnx）
+    const localUrl = String(env.LOCAL_ASR_URL || '').trim();
+    if (!localUrl) {
+      throw err('本机离线语音服务（LOCAL_ASR_URL）未配置。为保障医疗现场隐私合规，Copilot 辅助听严禁回退云端语音识别；请先启动本地离线 ASR 或使用字幕文本输入模拟测试。', 503);
+    }
+    let parsed;
+    try { parsed = new URL(localUrl); } catch { throw err('LOCAL_ASR_URL 配置格式无效。', 500); }
+    if (!['127.0.0.1', 'localhost', '::1'].includes(parsed.hostname)) {
+      throw err('隐私保护拦截：LOCAL_ASR_URL 必须指向本机离线服务（127.0.0.1 / localhost），禁止将现场语音转发至外部主机。', 403);
+    }
+    const ct = request.headers.get('content-type') || 'application/octet-stream';
+    const buf = await request.arrayBuffer();
+    const r = await fetch(localUrl, {method: 'POST', headers: {'Content-Type': ct}, body: buf, signal: request.signal});
+    const text = await r.text();
+    return new Response(text, {status: r.status, headers: {'Content-Type': r.headers.get('content-type') || 'application/json'}});
   }
 
   if (routeName === 'POST /api/auto') {

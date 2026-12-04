@@ -314,6 +314,37 @@ body {
 #favStatus { margin-left: 8px; }
 .report li { margin-bottom: 4px; line-height: 1.5; }
 
+/* 医疗现场 Copilot */
+.copilotView { display: flex; flex-direction: column; height: 100%; min-height: 0; gap: 10px; overflow-y: auto; }
+.copilotHead { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; border-bottom: 1px solid var(--border); padding-bottom: 8px; }
+.copilotHead h3 { margin: 0 0 4px; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+.privacyPill { font-size: 11px; font-weight: 500; background: var(--green-soft); color: var(--green); border: 1px solid var(--green); border-radius: 999px; padding: 1px 8px; }
+.copilotSection { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: #fff; }
+.copilotListenSec { flex: 1; display: flex; flex-direction: column; min-height: 260px; }
+.copilotSecHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.copilotSecHead h4 { margin: 0; font-size: 13px; color: var(--text); }
+.copilotBriefBox { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.briefAlert { border-radius: 8px; padding: 7px 10px; line-height: 1.45; border-left: 3px solid var(--green); background: #f8fbf9; }
+.briefAlert.high { border-left-color: #d9534f; background: #fff5f5; }
+.briefAlert.medium { border-left-color: #e6a23c; background: #fffaf0; }
+.briefAlert .briefTitle { font-weight: 600; margin-bottom: 2px; }
+.briefTags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+.briefTag { font-size: 11px; background: #eef3f7; color: #34495e; padding: 2px 7px; border-radius: 999px; }
+.copilotInputBar { display: flex; gap: 8px; align-items: stretch; margin-bottom: 8px; }
+.copilotInputBar textarea { flex: 1; resize: vertical; }
+.copilotGrid { display: grid; grid-template-columns: 1fr 1.25fr; gap: 10px; flex: 1; min-height: 180px; }
+.copilotPane { border: 1px solid var(--border); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; min-height: 0; background: #fafbfc; }
+.copilotPaneTitle { font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+.copilotSubList, .copilotTermList { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
+.copilotSubLine { background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; line-height: 1.45; }
+.termCard { background: #fff; border: 1px solid var(--border); border-left: 3px solid var(--green); border-radius: 8px; padding: 8px 10px; line-height: 1.45; }
+.termCard .termHead { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.termCard .termZh { font-weight: 700; font-size: 13.5px; color: var(--text); }
+.termCard .termEn { font-weight: 600; font-size: 12.5px; color: var(--green); }
+.termCard .termBadge { font-size: 10.5px; background: #fff3cd; color: #8a6d3b; border-radius: 4px; padding: 1px 5px; }
+.termCard .termNote { font-size: 12px; color: #444; margin-top: 3px; }
+.termCard .termTip { font-size: 11.5px; color: #2b6cb0; margin-top: 4px; background: #f0f7ff; padding: 4px 6px; border-radius: 5px; }
+
 @media (max-width: 1080px) {
   .layout { grid-template-columns: 1fr; }
   .chatStage { height: auto; }

@@ -2,6 +2,7 @@
 'use strict';
 
 const $ = (sel) => document.querySelector(sel);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const LANG_TTS = {'中文': 'zh-CN', '英文': 'en-US', '日文': 'ja-JP', '法语': 'fr-FR', '西班牙语': 'es-ES', '韩文': 'ko-KR'};
 const state = {
   config: null,
@@ -21,6 +22,9 @@ const state = {
   askBusy: false,
   customPrompts: {},  // 用户编辑的系统提示词模板（带【】占位符）
   promptDefaults: null, // 当前场景+译员类型的默认提示词，用于恢复默认
+  copilotRole: 'interpreter', // Copilot 视角：interpreter | doctor
+  copilotTerms: [],   // Copilot 已弹出术语（去重保序）
+  askMode: 'qa',      // 右栏 AI 助手模式：qa（演练答疑）| assess（患者隐私预评估）
 };
 
 // ─── 初始化 ───
@@ -171,12 +175,59 @@ async function init() {
       state.mode = tab.dataset.mode;
       $('#roundsField').style.display = state.mode === 'auto' ? '' : 'none';
       $('#scoringField').style.display = state.mode === 'drill' ? '' : 'none';
-      // 剧本研练模式：隐藏常规对话流与开始按钮，显示剧本库
-      setChatFlow(state.mode !== 'library');
+      // 剧本研练 / 现场辅助 Copilot 模式：隐藏常规对话流与开始按钮
+      const isSpecial = state.mode === 'library' || state.mode === 'copilot';
+      setChatFlow(!isSpecial);
       $('#libraryView').hidden = state.mode !== 'library';
-      $('#startBtn').hidden = state.mode === 'library';
+      $('#copilotView').hidden = state.mode !== 'copilot';
+      $('#startBtn').hidden = isSpecial;
       if (state.mode === 'library') { loadScriptList(); return; }
+      if (state.mode === 'copilot') { refreshCopilotBrief(); return; }
       resetStage();
+    };
+  });
+  // Copilot 现场辅助事件
+  document.querySelectorAll('#copilotRoleSeg .segBtn').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('#copilotRoleSeg .segBtn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.copilotRole = btn.dataset.crole;
+      $('#copilotRoleHint').textContent = state.copilotRole === 'doctor'
+        ? '医生视角：患者口语含义 + 医生外语问诊表达'
+        : '译员视角：中英对照 + 专业/通俗双解释';
+      renderCopilotTerms();
+    };
+  });
+  $('#copilotBriefBtn').onclick = () => refreshCopilotBrief();
+  $('#copilotScanBtn').onclick = () => scanCopilotSubtitle();
+  $('#copilotSubInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); scanCopilotSubtitle(); }
+  });
+  $('#copilotClearBtn').onclick = () => {
+    state.copilotTerms = [];
+    $('#copilotSubList').innerHTML = '<p class="empty">等待现场字幕输入…（Phase 2 接入本机离线 sherpa-onnx 后将自动流式填入）</p>';
+    $('#copilotTermList').innerHTML = '<p class="empty">听到医学术语时将自动弹出中英对照与解释。</p>';
+  };
+  // 左侧患者/科室参数变更时，若当前在 Copilot 模式则同步刷新诊前提示卡
+  ['#department', '#religion', '#diet', '#taboos', '#gender', '#age'].forEach(sel => {
+    const el = $(sel);
+    if (el) el.addEventListener('change', () => { if (state.mode === 'copilot') refreshCopilotBrief(); });
+  });
+  // 右栏 AI 助手模式切换（演练答疑 vs 隐私保护患者预评估）
+  document.querySelectorAll('#askModeSeg .segBtn').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('#askModeSeg .segBtn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.askMode = btn.dataset.askmode;
+      if (state.askMode === 'assess') {
+        $('#askDesc').textContent = '自由输入患者背景或现场情况。原始文本与姓名/化验数值在本地立即丢弃，仅向云端发送公开白名单匿名标签，返回高风险与跨文化提醒。';
+        $('#askInput').placeholder = '例如：中老年穆斯林男性，斋月期间，平时喝西柚汁，长期吃降压药，明天可能要做增强CT…';
+        $('#askSend').textContent = '🔒 脱敏预评估';
+      } else {
+        $('#askDesc').textContent = '就演练内容随时提问（如"这句为什么这样翻译"）。回答联动 MSD 诊疗手册知识库，引用处标注来源；未检索到资料时不会编造引用。';
+        $('#askInput').placeholder = '例如：为什么「怎么称呼」不能译成 What is your problem？';
+        $('#askSend').textContent = '提问';
+      }
     };
   });
   // 剧本库事件
@@ -1331,13 +1382,55 @@ function appendAskMsg(kind, text, sources) {
 async function sendAsk() {
   const q = $('#askInput').value.trim();
   if (!q || state.askBusy) return;
-  appendAskMsg('user', q);
+  appendAskMsg('user', state.askMode === 'assess' ? `【患者预评估·本地输入】\n${q}` : q);
   $('#askInput').value = '';
   state.askBusy = true;
   $('#askSend').disabled = true;
   const target = state.askTarget;
   state.askTarget = null; // 针对句只作用于本次提问
   try {
+    if (state.askMode === 'assess') {
+      const resp = await fetch('/api/copilot/assess', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          freeText: q,
+          profile: copilotProfileFromPanel(),
+          role: state.copilotRole || 'interpreter',
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) { appendAskMsg('ai', '预评估失败：' + (data.error || resp.status)); return; }
+      const lines = [];
+      lines.push(`🔒 ${data.privacyGuarantee || '原始文本已本地丢弃'}`);
+      lines.push(`已提取公开白名单标签：${(data.sentTags || []).length ? data.sentTags.join('、') : '（未命中）'}`);
+      if ((data.riskAlerts || []).length) {
+        lines.push('\n【本地高风险提醒】');
+        data.riskAlerts.forEach(r => lines.push(`· [${r.level === 'high' ? '高风险' : '注意'}] ${r.title}：${r.detail}`));
+      }
+      if ((data.cultureAlerts || []).length) {
+        lines.push('\n【本地跨文化冲突提示】');
+        data.cultureAlerts.forEach(c => lines.push(`· ${c.type}·${c.tag}：${c.behavior}（触发：${c.trigger}）`));
+      }
+      if (data.llmInsights) {
+        if ((data.llmInsights.reminders || []).length) {
+          lines.push('\n【云端通用提醒（仅基于上述匿名标签）】');
+          data.llmInsights.reminders.forEach(x => lines.push(`· ${x}`));
+        }
+        if ((data.llmInsights.highRisks || []).length) {
+          lines.push('\n【潜在高风险/冲突场景】');
+          data.llmInsights.highRisks.forEach(x => lines.push(`· ${x}`));
+        }
+        if ((data.llmInsights.keyPhrases || []).length) {
+          lines.push('\n【实用中英核查短句】');
+          data.llmInsights.keyPhrases.forEach(p => lines.push(`· ${p.zh}\n  ${p.en}`));
+        }
+      }
+      appendAskMsg('ai', lines.join('\n'));
+      // 同步刷新 Copilot 诊前提示卡（若当前在 Copilot 模式）
+      if (state.mode === 'copilot') renderCopilotBrief(data);
+      return;
+    }
+
     const resp = await fetch('/api/ask', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
@@ -1358,6 +1451,111 @@ async function sendAsk() {
     state.askBusy = false;
     $('#askSend').disabled = false;
   }
+}
+
+// ─── 医疗现场 Copilot：诊前跨文化/风险提示 + 实时辅助听术语弹词 ───
+function copilotProfileFromPanel() {
+  return {
+    department: $('#department')?.value || '',
+    religion: $('#religion')?.value || '',
+    diet: $('#diet')?.value || '',
+    taboos: $('#taboos')?.value || '',
+    gender: $('#gender')?.value || '',
+    age: $('#age')?.value || '',
+  };
+}
+
+async function refreshCopilotBrief(freeText = '') {
+  try {
+    const resp = await fetch('/api/copilot/brief', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({freeText, profile: copilotProfileFromPanel()}),
+    });
+    const data = await resp.json();
+    if (resp.ok) renderCopilotBrief(data);
+  } catch (e) {
+    $('#copilotBriefBox').innerHTML = `<p class="empty">刷新失败：${esc(e.message)}</p>`;
+  }
+}
+
+function renderCopilotBrief(data) {
+  const box = $('#copilotBriefBox');
+  const parts = [];
+  if ((data.riskAlerts || []).length) {
+    for (const r of data.riskAlerts) {
+      parts.push(`<div class="briefAlert ${r.level === 'high' ? 'high' : 'medium'}">
+        <div class="briefTitle">${r.level === 'high' ? '⚠️ 高风险 · ' : '⚡ 提醒 · '}${esc(r.title)}</div>
+        <div>${esc(r.detail)}</div>
+        ${r.tip ? `<div class="desc">提示：${esc(r.tip)}</div>` : ''}
+      </div>`);
+    }
+  }
+  if ((data.cultureAlerts || []).length) {
+    for (const c of data.cultureAlerts) {
+      parts.push(`<div class="briefAlert">
+        <div class="briefTitle">🌍 ${esc(c.type)} · ${esc(c.tag)}</div>
+        <div>${esc(c.behavior)}</div>
+        <div class="desc">触发情境：${esc(c.trigger)}</div>
+      </div>`);
+    }
+  }
+  if ((data.safeTags || []).length) {
+    parts.push(`<div class="briefTags">${data.safeTags.map(t => `<span class="briefTag">${esc(t)}</span>`).join('')}</div>`);
+  }
+  box.innerHTML = parts.length
+    ? parts.join('')
+    : '<p class="empty">当前设定无特殊跨文化冲突或红线预警。可在左栏选择宗教、饮食、文化禁忌或科室，或在右栏「🔒 患者预评估」自由输入情况。</p>';
+}
+
+async function scanCopilotSubtitle() {
+  const input = $('#copilotSubInput');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  const subList = $('#copilotSubList');
+  const emptySub = subList.querySelector('.empty');
+  if (emptySub) emptySub.remove();
+  const line = document.createElement('div');
+  line.className = 'copilotSubLine';
+  line.textContent = text;
+  subList.appendChild(line);
+  subList.scrollTop = subList.scrollHeight;
+
+  try {
+    const resp = await fetch('/api/copilot/terms', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({text, dept: $('#department')?.value || '', role: state.copilotRole}),
+    });
+    const data = await resp.json();
+    if (resp.ok && Array.isArray(data.terms) && data.terms.length) {
+      // 新命中的术语置顶展示并按中文词去重
+      for (const t of data.terms.reverse()) {
+        state.copilotTerms = [t, ...state.copilotTerms.filter(x => x.zh !== t.zh)].slice(0, 30);
+      }
+      renderCopilotTerms();
+    }
+  } catch (e) {
+    setStatus('术语识别失败：' + e.message);
+  }
+}
+
+function renderCopilotTerms() {
+  const box = $('#copilotTermList');
+  if (!state.copilotTerms.length) {
+    box.innerHTML = '<p class="empty">听到医学术语时将自动弹出中英对照与解释。</p>';
+    return;
+  }
+  const isDoc = state.copilotRole === 'doctor';
+  box.innerHTML = state.copilotTerms.map(t => `<div class="termCard">
+    <div class="termHead">
+      <span class="termZh">${esc(t.zh)}</span>
+      <span class="termEn">${esc(t.en)}</span>
+      ${t.corrected ? `<span class="termBadge">同音纠错：${esc(t.matchedText)} → ${esc(t.zh)}</span>` : ''}
+    </div>
+    <div class="termNote"><b>专业释义：</b>${esc(t.proNote)}</div>
+    <div class="termNote"><b>通俗表达：</b>${esc(t.plainZh)} / <i>${esc(t.plainEn)}</i></div>
+    ${isDoc && t.doctorTip ? `<div class="termTip">🩺 医生表达参考：${esc(t.doctorTip)}</div>` : ''}
+  </div>`).join('');
 }
 
 // ─── 语音输入：MediaRecorder 录音 → 服务端 SenseVoice 转写（#12，替代不可靠的 Web Speech API）───

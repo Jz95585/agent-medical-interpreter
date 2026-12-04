@@ -31,6 +31,7 @@
       <button class="modeTab" data-mode="doctor">模式2 · 我扮演医生</button>
       <button class="modeTab" data-mode="drill">模式3 · 我扮演译员</button>
       <button class="modeTab" data-mode="library">剧本研练 · 标准剧本库</button>
+      <button class="modeTab" data-mode="copilot">现场辅助 · Copilot</button>
     </div>
 
     <label class="field">场景
@@ -170,6 +171,49 @@
       <div id="libList" class="libList"></div>
       <div id="libDetail" class="libDetail" hidden></div>
     </div>
+    <div id="copilotView" class="copilotView" hidden>
+      <div class="copilotHead">
+        <div>
+          <h3>🏥 医疗现场辅助 · Copilot <span class="privacyPill">🔒 对话零上云</span></h3>
+          <p class="desc">面向医患全真人现场：诊前纯本地提示跨文化冲突与红线；诊中实时识别字幕并毫秒级弹出中英术语卡（原始字幕仅留内存，不落盘、不上云）。</p>
+        </div>
+        <div class="seg" id="copilotRoleSeg">
+          <button class="segBtn active" data-crole="interpreter" type="button">🎙 译员视角</button>
+          <button class="segBtn" data-crole="doctor" type="button">🩺 医生视角</button>
+        </div>
+      </div>
+
+      <div class="copilotSection">
+        <div class="copilotSecHead">
+          <h4>1. 译前 / 诊前跨文化与高风险提示（纯本地）</h4>
+          <button id="copilotBriefBtn" class="ghost" type="button">↻ 按左栏设定刷新</button>
+        </div>
+        <div id="copilotBriefBox" class="copilotBriefBox"><p class="empty">请在左栏选择患者宗教、饮食、文化禁忌或科室，此处将实时生成跨文化冲突与高风险提醒。</p></div>
+      </div>
+
+      <div class="copilotSection copilotListenSec">
+        <div class="copilotSecHead">
+          <h4>2. 辅助听 · 实时中英术语弹词（含同音纠错）</h4>
+          <div class="copilotActions">
+            <button id="copilotClearBtn" class="ghost" type="button">清空字幕与术语</button>
+          </div>
+        </div>
+        <div class="copilotInputBar">
+          <textarea id="copilotSubInput" rows="2" placeholder="输入或粘贴现场对话字幕（支持中/英及同音错字如“身较痛、雪尿、造影记”，回车或点识别立即弹术语）…"></textarea>
+          <button id="copilotScanBtn" class="primary" type="button">识别术语</button>
+        </div>
+        <div class="copilotGrid">
+          <div class="copilotPane">
+            <div class="copilotPaneTitle">本地实时字幕（仅内存，不落盘）</div>
+            <div id="copilotSubList" class="copilotSubList"><p class="empty">等待现场字幕输入…（Phase 2 接入本机离线 sherpa-onnx 后将自动流式填入）</p></div>
+          </div>
+          <div class="copilotPane">
+            <div class="copilotPaneTitle">命中医学术语卡（<span id="copilotRoleHint">译员视角：中英对照 + 专业/通俗解释</span>）</div>
+            <div id="copilotTermList" class="copilotTermList"><p class="empty">听到医学术语时将自动弹出中英对照与解释。</p></div>
+          </div>
+        </div>
+      </div>
+    </div>
     <div class="chatHeads">
       <div class="colHead"><img class="avatar" id="doctorAvatar" src="av_doctor.svg" alt="医生头像"><span id="doctorRoleLabel">医生</span> · <span id="doctorLangLabel">中文</span></div>
       <div class="colHead"><img class="avatar" src="av_interpreter.svg" alt="口译员头像"><span id="personaLabel">职业医疗口译员</span> · <span id="langPair"></span></div>
@@ -235,8 +279,12 @@
     </div>
 
     <div id="askView" hidden>
-      <h2>AI 答疑</h2>
-      <p class="desc">就演练内容随时提问（如"这句为什么这样翻译"）。回答联动 MSD 诊疗手册知识库，引用处标注来源；未检索到资料时不会编造引用。</p>
+      <h2>AI 助手 / 答疑</h2>
+      <div class="seg" id="askModeSeg" style="margin-bottom:8px;">
+        <button class="segBtn active" data-askmode="qa" type="button">💬 演练答疑</button>
+        <button class="segBtn" data-askmode="assess" type="button">🔒 患者预评估（隐私保护）</button>
+      </div>
+      <p id="askDesc" class="desc">就演练内容随时提问（如"这句为什么这样翻译"）。回答联动 MSD 诊疗手册知识库，引用处标注来源；未检索到资料时不会编造引用。</p>
       <div id="askLog" class="askLog"><p class="empty">还没有提问。可直接输入，或点击对话气泡上的 ❓ 针对某一句提问。</p></div>
       <textarea id="askInput" rows="3" placeholder="例如：为什么「怎么称呼」不能译成 What is your problem？"></textarea>
       <div class="inputRow">
