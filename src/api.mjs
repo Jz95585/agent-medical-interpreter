@@ -871,10 +871,11 @@ async function route(request, env) {
     });
   }
 
-  // 量规读取：RUBRIC_PUBLIC=1 时开放，返回当前量规与锁定状态
+  // 量规读取：RUBRIC_PUBLIC=1 时开放，返回当前量规与锁定状态（剔除内部 __locked 字段）
   if (routeName === 'GET /api/rubric') {
     if (env.RUBRIC_PUBLIC !== '1') throw err('量规已后台化（RUBRIC_PUBLIC=0），不对访客开放。', 403);
-    return json({...getStore(), locked: isLocked()});
+    const {__locked, ...store} = getStore();
+    return json({...store, locked: isLocked()});
   }
 
   if (routeName === 'POST /api/rubric/save') {
@@ -909,6 +910,7 @@ async function route(request, env) {
       ...state,
       settings: {...state.settings, customPrompts: state.settings.customPrompts || null},
       scores: [],
+      log: state.log.map(e => ({...e})), // 深拷贝对话，避免重跑改写原存档
     };
     const scores = [];
     for (const p of pairs) {

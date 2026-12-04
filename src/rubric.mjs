@@ -96,8 +96,8 @@ const getPersona = (id) => store[id] || store.professional;
 const allDims = (id) => getPersona(id).dims;
 const perfectScore = (id) => allDims(id).length * 5;
 const listPersonas = () => ['professional', 'dual'].map(id => ({id, name: store[id].name}));
-// 量规编辑页可见的全部量规（含医护英语沟通）
-const listRubricPersonas = () => Object.keys(store);
+// 量规编辑页可见的全部量规（含医护英语沟通）；排除内部字段 __locked
+const listRubricPersonas = () => Object.keys(store).filter(k => k !== '__locked');
 
 // 保存某一译员类型的量规编辑（人设要点 + 维度列表）
 function savePersona(personaId, {personaNote, dims}) {

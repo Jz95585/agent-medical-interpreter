@@ -66,4 +66,18 @@ test('重跑评分：同一剧本按当前量规重新计算', async t => {
   assert.ok(data.report);
   assert.ok(data.scores.length >= 1);
   assert.ok(data.pairs.length >= 1);
+
+  // 原存档的 scores 不应被重跑改写：再次导出应仍可用
+  const again = await post(s.base, '/api/rescore', {exportId: done.exportId});
+  assert.equal(again.status, 200);
+});
+
+test('量规读取不返回内部 __locked 字段', async t => {
+  const s = await startServer({RUBRIC_PUBLIC: '1'});
+  t.after(s.stop);
+  const resp = await fetch(s.base + '/api/rubric');
+  assert.equal(resp.status, 200);
+  const store = await resp.json();
+  assert.equal(store.__locked, undefined);
+  assert.equal(typeof store.locked, 'boolean');
 });
