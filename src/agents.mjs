@@ -23,6 +23,80 @@ function splitList(text) {
   return String(text || '').split(/[,，、;；\n]+/).map(s => s.trim()).filter(Boolean);
 }
 
+// ─── 角色约束：三个 agent 共用的确定性门控 ───
+// 只拦「绝不该出现」的结构性错误，不评价剧本质量
+const ROLE_FORBIDDEN = {
+  doctor: [
+    /作为(一名)?(患者|病人)/i,
+    /我(是|叫).{0,4}(患者|病人)/,
+    /I am (a |the )?patient/i,
+  ],
+  patient: [
+    /作为(一名)?(医生|大夫|医师)/i,
+    /我(是|叫).{0,4}(医生|大夫|医师)/,
+    /I am (a |the )?doctor/i,
+    /我(给你|给你开|建议你)(开|用|吃|服)/,
+    /我(诊断|确诊)你/,
+  ],
+  interpreter: [
+    /作为(一名)?(医生|大夫|医师)/i,
+    /我(是|叫).{0,4}(医生|大夫|医师)/,
+    /I am (a |the )?doctor/i,
+    /请提供(下一轮|后续)(对话|内容)?/,
+    /我将.{0,8}遵守.{0,12}(指示|要求)/,
+  ],
+};
+
+// 第一层：确定性门控（零调用）
+function gateOutput(role, text, expectedLang, sourceText = '', sourceLang = '') {
+  const t = String(text || '').trim();
+  if (!t) return {bad: true, reason: '输出为空'};
+  if (expectedLang && langMismatch(t, expectedLang)) return {bad: true, reason: `未使用${expectedLang}`};
+  const cross = sourceLang && !isSameLang(sourceLang, expectedLang);
+  if (cross && bigramOverlap(sourceText, t) > 0.7) return {bad: true, reason: '疑似原样复制原话'};
+  for (const re of ROLE_FORBIDDEN[role] || []) {
+    if (re.test(t)) return {bad: true, reason: '角色越界或说明性内容'};
+  }
+  return {bad: false};
+}
+
+// 第二层：语义兜底（只在门控标记后调用，且服务不可用时不阻断）
+async function semanticReview(env, role, text, expectedLang, sourceText, sourceLang, signal) {
+  const prompt = `你是医疗对话合规检查员。判断下面这句话是否属于「绝不该出现的结构性错误」。
+角色：${role}
+目标语言：${expectedLang}
+${sourceText ? `原话（${sourceLang}）：${sourceText}\n` : ''}输出：${text}
+
+判为不合理的情形：
+- 角色是译员时，输出只是原话的复述或换说法，而不是翻译；或把医生的原话直接发给患者
+- 角色是医生时，替患者陈述症状、用患者口吻说话，或用了错误的语言
+- 角色是患者时，替医生下诊断、开医嘱、给治疗建议
+- 角色是译员时，输出包含「请提供下一轮」「作为译员我将遵守」等说明性内容
+
+剧本瑕疵（用词不地道、啰嗦、情绪不自然）不算不合理，不要拦截。
+只输出严格 JSON：{"bad": true 或 false, "reason": "原因（无则空字符串）"}`;
+  try {
+    const r = await callModel(env, [{role: 'user', content: prompt}],
+      {json: true, max: 120, temperature: 0, tag: 'semantic_review', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000)});
+    const t = typeof r.message === 'string' ? parseJSON(r.message) : r.message;
+    return {bad: !!t.bad, reason: String(t.reason || '').slice(0, 120)};
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    return {bad: false, skipped: true};
+  }
+}
+
+// 第三层：统一出口——先确定性门控，可疑时再语义复核；违规则带原因重试
+async function gateAndReview(env, role, text, expectedLang, sourceText, sourceLang, retry, signal) {
+  const gate = gateOutput(role, text, expectedLang, sourceText, sourceLang);
+  if (!gate.bad) return text;
+  const review = await semanticReview(env, role, text, expectedLang, sourceText, sourceLang, signal);
+  if (!review.bad) return text;
+  const reason = review.reason || gate.reason || '结构性错误';
+  const corrected = await retry(reason);
+  return corrected;
+}
+
 // ─── 语言方向双保险：复用 turn-state 的书写系统与重合度校验，不符则纠正/单句直译兜底 ───
 async function callWithLangCheck(env, system, prompt, expectedLang, opts, signal, sourceText = '', sourceLang = '') {
   const crossLang = Boolean(sourceLang && !isSameLang(sourceLang, expectedLang));
@@ -298,6 +372,14 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
   // 话轮长度校验（反馈 #1）：超限重试一次，取较短者落地，不阻塞对话
   const terminated = isTerminate(reply);
   let content = stripTerminate(reply);
+  // 角色门控：医生输出若用了错误语言或替患者陈述，带原因重试一次
+  content = await gateAndReview(env, 'doctor', content, dl, '', '', async (reason) => {
+    const retry = await callWithLangCheck(env, doctorSystemPrompt(state),
+      `${prompt}\n\n纠正：你上一条存在结构性问题（${reason}）。请以${state.doctor.roleLabel}身份、使用${dl}重新输出，不要替患者陈述症状。`,
+      dl, {max: 900, temperature: 0.5, tag: 'doctor', signal}, signal);
+    return stripTerminate(retry);
+  }, signal);
+
   const over = turnTooLong(content);
   if (over) {
     const fix = over.chars ? `回复 ${over.chars} 字，超过 260 字上限` : `回复 ${over.sentences} 句，超过 4 句上限`;
@@ -481,7 +563,13 @@ ${state.terminationBlocked ? `注意：对话还不能结束，医生尚未完�
     {max: 500, temperature: 0.6, tag: 'patient', signal}, signal);
 
   const terminated = isTerminate(reply);
-  const content = stripTerminate(reply);
+  // 角色门控：患者替医生下诊断/开医嘱时带原因重试一次
+  const content = await gateAndReview(env, 'patient', stripTerminate(reply), info.language, '', '', async (reason) => {
+    const retry = await callWithLangCheck(env, system,
+      `${prompt}\n\n纠正：你上一条存在结构性问题（${reason}）。请以患者身份、使用${info.language}重新输出，不要替医生下诊断或开医嘱。`,
+      info.language, {max: 500, temperature: 0.6, tag: 'patient', signal}, signal);
+    return stripTerminate(retry);
+  }, signal);
   state.log.push({role: 'patient', content});
   return {role: 'patient', content, terminated};
 }
@@ -683,7 +771,12 @@ ${lastSrc}`;
     qaMeta.status = recheck.hardFail ? 'unresolved' : 'retried';
   }
 
-  const content = reply.trim();
+  const content = await gateAndReview(env, 'interpreter', reply.trim(), expected, lastSrc, srcLang, async (reason) => {
+    const fixed = await callWithLangCheck(env, interpreterSystemPrompt(state),
+      `质检纠正：${reason}。请只把下面这段${srcLang}原话完整翻译成${expected}，直接输出译文：\n${lastSrc}`,
+      expected, {max: 500, temperature: 0.2, tag: 'interpreter', signal}, signal, lastSrc, srcLang);
+    return fixed.trim();
+  }, signal);
   state.log.push({role: 'interpreter', dir, content, lang: expected, sourceLang: srcLang, targetLang: expected});
   return {role: 'interpreter', dir, content, sourceLang: srcLang, targetLang: expected, qa: qaMeta};
 }
@@ -1385,4 +1478,4 @@ function buildPromptPreview(scenarioId, interpreterType) {
   };
 }
 
-export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, normalizeLang, isSameLang, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, interpreterSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakeReceptionTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, patientDob, intakeScenarioNote, diagnosisCriteriaNote, needsOperationalCheck, verifyOperationalAdvice, SAFE_REDLINES, medicalAssertionCandidate, verifyInterpreterBoundary, missingPlaceholders, missingRequiredPlaceholders, missingDefaultPlaceholders, applyCustomPrompt};
+export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, normalizeLang, isSameLang, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, interpreterSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakeReceptionTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, patientDob, intakeScenarioNote, diagnosisCriteriaNote, needsOperationalCheck, verifyOperationalAdvice, SAFE_REDLINES, medicalAssertionCandidate, verifyInterpreterBoundary, missingPlaceholders, missingRequiredPlaceholders, missingDefaultPlaceholders, applyCustomPrompt, gateOutput, semanticReview};

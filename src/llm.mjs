@@ -62,6 +62,7 @@ const DRY_SAMPLES = {
   dept: JSON.stringify({department: '消化内科'}),
   diagnosis_check: JSON.stringify({diagnosis: '肾结石', treatment: '多饮水，疼痛时服用止痛药', sufficient: true, reason: ''}),
   boundary_check: JSON.stringify({overreach: false, evidence: ''}),
+  semantic_review: JSON.stringify({bad: false, reason: ''}),
   copilot_assess: JSON.stringify({
     reminders: ['提前确认饮食/宗教限制与处方药辅料或服药时间是否冲突', '影像检查前按规范核对禁忌与过敏史'],
     highRisks: ['若涉及禁食与降压/降糖药同用，须提醒由医生评估调整时间，切勿自行停药'],
