@@ -1861,7 +1861,7 @@ function renderReplay(resetScroll = false) {
   const detail = $('#libDetail');
   const done = rp.idx >= rp.lines.length;
   const body = done
-    ? `<div class="replayDone"><h3>练习完成</h3><p>共翻译 ${rp.answers.filter(a => a.score).length} 句。关闭本页回到列表可开始新的练习。</p>
+    ? `<div class="replayDone"><h3>练习完成</h3><p>共翻译 ${rp.answers.length} 句。${state.libraryScript.scope === 'favorite' ? `其中 ${rp.answers.filter(a => a.score).length} 句有 AI 评分。` : '标准剧本仅作对照，不打分。'}关闭本页回到列表可开始新的练习。</p>
        <div class="replaySummary">${rp.answers.map(a => `<div class="replayAns">原文：${a.original.slice(0, 80)}… → 你的译文：<b>${a.score ? a.score.percent + '/100' : '—'}</b> ${a.score && a.score.comment ? '· ' + a.score.comment.slice(0, 60) : ''}</div>`).join('')}</div></div>`
     : rp.lines.slice(rp.idx, rp.idx + 1).map(l => {
         if (l.role !== 'interpreter') {
@@ -1912,6 +1912,7 @@ async function submitReplayLine(line) {
         scenario: 'consult', interpreterType: state.persona,
         doctorLanguage: '中文', patientLanguage: '英文',
         disease: state.libraryScript.topic || '',
+        scope: state.libraryScript.scope || 'standard',
       }),
     });
     const data = await resp.json();
@@ -1922,6 +1923,7 @@ async function submitReplayLine(line) {
       <div class="libLine interpreter"><span class="libSpeaker">${line.speaker}（剧本参考答案）</span><span class="libText">${line.text}</span></div>
       <div class="libLine replayMine"><span class="libSpeaker">我的译文</span><span class="libText">${text}</span></div>
       ${data.score ? `<div class="replayScore">AI 评分 <b>${data.score.percent}/100</b> ${data.score.comment ? '· ' + data.score.comment : ''}${data.score.revision ? '<br>修改意见：' + data.score.revision : ''}</div>` : ''}
+      ${data.skipped === 'standard_script' ? '<div class="desc">标准剧本仅作对照，不打分。</div>' : ''}
       <div class="replayBar"><button id="replayNext" class="primary">下一句 ▶</button></div>`;
     $('#replayNext').onclick = () => { rp.idx += 1; renderReplay(false); };
   } catch (e) {

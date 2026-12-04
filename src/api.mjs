@@ -823,11 +823,15 @@ async function route(request, env) {
   }
 
   if (routeName === 'POST /api/score-line') {
-    // 剧本重放练习的逐句评分：原话 + 用户译文 → 现有量规评分（无会话状态）
+    // 剧本重放练习的逐句评分：标准剧本（scope=standard）只做对照展示，不打分；
+    // 用户收藏剧本（scope=favorite）保留现有量规评分，避免对标准范例误判扣分。
     const body = await request.json().catch(() => ({}));
     const original = String(body.original || '').trim().slice(0, 800);
     const translation = String(body.translation || '').trim().slice(0, 800);
     if (!original || !translation) throw err('缺少原话或译文。');
+    if (body.scope === 'standard') {
+      return json({score: null, skipped: 'standard_script'});
+    }
     const state = makeState({
       mode: 'replay',
       scenario: ['consult', 'followup', 'appointment', 'checkup', 'pretravel'].includes(body.scenario) ? body.scenario : 'consult',
