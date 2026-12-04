@@ -34,6 +34,10 @@ ALLOWED_HOSTS=...      # Host 头白名单（见下）
 
 DRY_RUN=0
 RUBRIC_PUBLIC=0        # 0 = 量规后台运行，访客看不到也调不到
+
+# Copilot 现场辅助听本机离线 ASR（对外仍只需开放主服务 8790，8791 为本机内部端口）
+AUTO_START_ASR=1       # npm start 自动检测/下载 226MB 模型并联动启动 scripts/local-asr.py；设 0 关闭
+LOCAL_ASR_PORT=8791    # 内部通信端口，可按需修改
 ```
 
 `ALLOWED_HOSTS` 支持三种写法（逗号分隔可混用）：
@@ -85,18 +89,21 @@ Cloudflare Tunnel 同理（`cloudflared tunnel --url http://127.0.0.1:8790`）�
 1. **购机**：腾讯云/阿里云轻量应用服务器 2核2G 即可（约 ¥50-90/月）。
    - 香港/海外节点：**免备案**，国内延迟略高
    - 国内节点：绑定域名需 ICP 备案；仅用 `IP:端口` 访问可不备案但无法上 HTTPS
-2. **装环境**（Ubuntu，Node 需 ≥ 22）：
+2. **装环境**（Ubuntu，Node 需 ≥ 22；如需启用 Copilot 现场离线语音识别，顺手装 Python 依赖）：
    ```bash
    curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
-   sudo apt-get install -y nodejs
+   sudo apt-get install -y nodejs python3-pip
    sudo npm i -g pm2
+   # 可选：启用 Copilot 现场本机离线语音识别（SenseVoiceSmall INT8，纯 CPU 实时跑，音频 0 字节出本机）
+   pip3 install sherpa-onnx numpy
    ```
 3. **拉代码**：
    ```bash
    git clone https://github.com/Jz95585/agent-medical-interpreter.git
    cd agent-medical-interpreter
    ```
-   项目没有第三方依赖，**不需要 `npm install`**。`.env` 在服务器上手动创建，内容见第 0 步。
+   项目没有 Node 第三方依赖，**不需要 `npm install`**。`.env` 在服务器上手动创建，内容见第 0 步。
+   > 关于离线 ASR 模型：226 MB 的 `model.int8.onnx` 超过 GitHub 单文件 100 MB 上限，不在仓库内。首次运行 `npm start`（或 `pm2 start server.mjs`）且 `AUTO_START_ASR=1` 时，服务会自动从 HuggingFace / `hf-mirror.com` 下载到 `models/sense-voice-int8/` 并自动拉起边车；也可预先执行 `npm run asr:download` 手动下载。防火墙**只需开放 8790 一个端口**，`8791` 仅用于本机 `127.0.0.1` 内部通信。
 4. **先自检，再启动**：
    ```bash
    npm test                 # 干跑模式，不消耗额度
@@ -192,4 +199,5 @@ curl -s http://服务器地址/api/config
 - [ ] 模式 3 提交一句译文，评分卡出现，参考建议有四个角度
 - [ ] 下载 docx 成功，剧本文首的译员名不是「口译员」
 - [ ] HTTPS 部署时：🎤 语音按钮能录音并识别
+- [ ] Copilot 现场模式：诊前跨文化/风险提示卡正常生成；输入含同音错字的字幕（如“身较痛”）能毫秒级弹出中英术语卡；若已安装 `sherpa-onnx`，🎤 离线监听通过单端口 `8790` 正常转写且音频不出本机
 - [ ] OpenRouter 与硅基流动后台确认消费上限 / 余额已设置
