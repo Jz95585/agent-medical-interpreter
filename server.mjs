@@ -1,6 +1,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {apiFetch} from './src/api.mjs';
 import {publicAssets, mimeTypes, parseRange} from './src/static.mjs';
@@ -90,4 +91,91 @@ http.createServer(async (req, res) => {
 }).listen(port, bindHost, () => {
   console.log('Agent Medical Interpreter Demo  http://127.0.0.1:' + port + `（监听 ${bindHost}）`);
   console.log('模型: ' + (process.env.AMI_MODEL || '未配置') + (process.env.DRY_RUN === '1' ? '（DRY_RUN 干跑模式）' : ''));
+  startManagedAsr();
 });
+
+// ─── 离线 ASR 边车一键托管（npm start 自动检测/下载模型并拉起 scripts/local-asr.py）───
+// 对外仅需开放主服务 PORT（默认 8790），浏览器通过 /api/copilot/asr 访问；
+// 本机内部端口由 LOCAL_ASR_PORT（默认 8791）或 LOCAL_ASR_URL 控制；DRY_RUN=1 或 AUTO_START_ASR=0 时跳过。
+let managedAsrProc = null;
+
+function stopManagedAsr() {
+  if (!managedAsrProc) return;
+  try { managedAsrProc.kill(); } catch {}
+  managedAsrProc = null;
+}
+process.on('exit', stopManagedAsr);
+process.on('SIGINT', () => { stopManagedAsr(); process.exit(0); });
+process.on('SIGTERM', () => { stopManagedAsr(); process.exit(0); });
+
+function resolveAsrPort() {
+  const rawUrl = String(process.env.LOCAL_ASR_URL || '').trim();
+  if (rawUrl) {
+    try {
+      const u = new URL(rawUrl);
+      if (['127.0.0.1', 'localhost', '::1'].includes(u.hostname) && u.port) return Number(u.port);
+    } catch { /* ignore invalid URL, handled by api.mjs */ }
+  }
+  const p = Number(process.env.LOCAL_ASR_PORT || 8791);
+  return Number.isInteger(p) && p >= 1024 && p <= 65535 ? p : 8791;
+}
+
+async function isAsrAlive(asrPort) {
+  try {
+    const r = await fetch(`http://127.0.0.1:${asrPort}/health`, {signal: AbortSignal.timeout(1200)});
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+function runPython(pyBin, scriptPath, extraEnv = {}) {
+  return new Promise(resolve => {
+    const p = spawn(pyBin, [scriptPath], {cwd: base, env: {...process.env, ...extraEnv}, stdio: 'inherit'});
+    p.on('error', err => resolve({ok: false, error: err.message}));
+    p.on('close', code => resolve({ok: code === 0, code}));
+  });
+}
+
+async function startManagedAsr() {
+  if (process.env.DRY_RUN === '1' || process.env.AUTO_START_ASR === '0') return;
+  const asrPort = resolveAsrPort();
+  // 若未显式配置 LOCAL_ASR_URL，自动绑定到本机内部端口（外部仅需开放主服务 8790 端口）
+  if (!process.env.LOCAL_ASR_URL) {
+    process.env.LOCAL_ASR_URL = `http://127.0.0.1:${asrPort}/asr`;
+  }
+  if (await isAsrAlive(asrPort)) {
+    console.log(`[asr-host] 检测到本机离线 ASR 已在 127.0.0.1:${asrPort} 运行，直接复用。`);
+    return;
+  }
+
+  const pyBin = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
+  const modelDir = process.env.ASR_MODEL_DIR || path.join(base, 'models', 'sense-voice-int8');
+  const modelReady = fs.existsSync(path.join(modelDir, 'model.int8.onnx')) && fs.existsSync(path.join(modelDir, 'tokens.txt'));
+
+  if (!modelReady) {
+    console.log('[asr-host] 未检测到本地离线 ASR 模型，正在自动下载 SenseVoiceSmall (INT8, ~226MB)…');
+    const dl = await runPython(pyBin, path.join(base, 'scripts', 'download-asr-model.py'));
+    if (!dl.ok) {
+      console.error('[asr-host] 自动下载离线 ASR 模型失败（不影响主演练台运行），可稍后手动执行：npm run asr:download');
+      return;
+    }
+  }
+
+  const child = spawn(pyBin, [path.join(base, 'scripts', 'local-asr.py')], {
+    cwd: base,
+    env: {...process.env, LOCAL_ASR_PORT: String(asrPort)},
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  managedAsrProc = child;
+  child.stdout.on('data', d => process.stdout.write(d));
+  child.stderr.on('data', d => process.stderr.write(d));
+  child.on('error', err => {
+    console.error(`[asr-host] 无法启动离线 ASR（请确认已安装 Python 与 sherpa-onnx：pip install sherpa-onnx numpy）：${err.message}`);
+    managedAsrProc = null;
+  });
+  child.on('exit', code => {
+    if (managedAsrProc === child) managedAsrProc = null;
+    if (code && code !== 0) console.error(`[asr-host] 离线 ASR 进程退出（code=${code}），不影响主演练台服务。`);
+  });
+}

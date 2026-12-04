@@ -117,7 +117,7 @@ test('诊前跨文化提示卡（纯本地）：准确识别宗教/饮食/禁忌
 });
 
 test('Copilot API 端到端 & 严禁现场语音回退云端 ASR 隐私护栏', async t => {
-  const s = await startServer();
+  const s = await startServer({LOCAL_ASR_URL: ''});
   t.after(() => s.stop());
 
   // 1) /api/copilot/brief

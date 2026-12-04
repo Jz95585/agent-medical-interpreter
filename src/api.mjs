@@ -985,7 +985,12 @@ async function route(request, env) {
     }
     const ct = request.headers.get('content-type') || 'application/octet-stream';
     const buf = await request.arrayBuffer();
-    const r = await fetch(localUrl, {method: 'POST', headers: {'Content-Type': ct}, body: buf, signal: request.signal});
+    let r;
+    try {
+      r = await fetch(localUrl, {method: 'POST', headers: {'Content-Type': ct}, body: buf, signal: request.signal});
+    } catch {
+      throw err(`本机离线语音服务（${parsed.host}）尚未就绪或未启动，请稍候重试（模型首次加载约需 3–5 秒）。`, 503);
+    }
     const text = await r.text();
     return new Response(text, {status: r.status, headers: {'Content-Type': r.headers.get('content-type') || 'application/json'}});
   }
