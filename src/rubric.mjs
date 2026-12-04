@@ -77,10 +77,17 @@ function loadStore() {
 
 let store = loadStore();
 
+// 量规定稿锁定：锁定后前端只读、保存/重置接口 403；再次调用可解锁供国翻侧继续修订
+let locked = false;
+try {
+  const raw = JSON.parse(fs.readFileSync(STORE_FILE, 'utf8'));
+  locked = raw.__locked === true;
+} catch { /* 无文件时未锁定 */ }
+
 function persist() {
   try {
     fs.mkdirSync(path.dirname(STORE_FILE), {recursive: true});
-    fs.writeFileSync(STORE_FILE, JSON.stringify(store, null, 2), 'utf8');
+    fs.writeFileSync(STORE_FILE, JSON.stringify({...store, __locked: locked}, null, 2), 'utf8');
   } catch { /* 保存失败不阻断主流程 */ }
 }
 
@@ -94,6 +101,7 @@ const listRubricPersonas = () => Object.keys(store);
 
 // 保存某一译员类型的量规编辑（人设要点 + 维度列表）
 function savePersona(personaId, {personaNote, dims}) {
+  if (locked) throw Object.assign(new Error('量规已锁定，请先解锁后再编辑。'), {status: 403});
   if (!store[personaId]) throw Object.assign(new Error('未知量规类型'), {status: 400});
   if (!Array.isArray(dims) || dims.length < 3 || dims.length > 20) throw Object.assign(new Error('维度数量须在 3-20 之间'), {status: 400});
   const seen = new Set();
@@ -114,6 +122,7 @@ function savePersona(personaId, {personaNote, dims}) {
 }
 
 function resetStore() {
+  if (locked) throw Object.assign(new Error('量规已锁定，请先解锁后再恢复默认。'), {status: 403});
   store = structuredClone(DEFAULT_STORE);
   persist();
   return store;
@@ -121,4 +130,12 @@ function resetStore() {
 
 function getStore() { return store; }
 
-export {allDims, perfectScore, listPersonas, listRubricPersonas, getPersona, getLevelAnchors, savePersona, resetStore, getStore};
+function isLocked() { return locked; }
+
+function setLocked(value) {
+  locked = !!value;
+  persist();
+  return locked;
+}
+
+export {allDims, perfectScore, listPersonas, listRubricPersonas, getPersona, getLevelAnchors, savePersona, resetStore, getStore, isLocked, setLocked};

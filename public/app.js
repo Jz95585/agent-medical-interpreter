@@ -276,6 +276,20 @@ async function init() {
     renderDims();
   };
   $('#saveRubric').onclick = saveRubric;
+  $('#lockRubric').onclick = async () => {
+    const locked = state.rubricDraft?.locked;
+    const next = !locked;
+    if (next && !confirm('锁定后学生与访客将无法修改量规，确定锁定最终版吗？')) return;
+    const resp = await fetch('/api/rubric/lock', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({locked: next}),
+    });
+    const data = await resp.json();
+    if (!resp.ok) { rubricStatus('操作失败：' + (data.error || resp.status)); return; }
+    state.rubricDraft = await fetch('/api/rubric').then(r => r.json());
+    renderRubric();
+    rubricStatus(next ? '已锁定最终版，保存与恢复默认均不可用。' : '已解锁，可继续编辑量规。');
+  };
   $('#resetRubric').onclick = async () => {
     if (!confirm('恢复默认量规？当前编辑将丢失。')) return;
     await fetch('/api/rubric/reset', {method: 'POST'});
@@ -1260,6 +1274,8 @@ function showExport(exportId) {
   state.lastExportId = exportId;
   $('#exportRow').innerHTML = `<a href="/api/export/${exportId}" download>⬇ 下载剧本（docx）</a>` +
     ` <button id="favBtn" class="ghost" title="收藏到剧本库（B 类池），可分发给其他用户复用">⭐ 收藏入库</button><span id="favStatus" class="desc"></span>`;
+  $('#rescoreBtn').hidden = false;
+  $('#rescoreBtn').onclick = rescore;
   $('#favBtn').onclick = async () => {
     $('#favBtn').disabled = true;
     try {
@@ -1278,6 +1294,27 @@ function showExport(exportId) {
   };
 }
 
+// 按当前量规重跑评分：复用同一份剧本的原话与译文
+async function rescore() {
+  if (!state.lastExportId) return;
+  const btn = $('#rescoreBtn');
+  btn.disabled = true;
+  $('#rescoreStatus').textContent = '正在按新量规重跑评分…';
+  try {
+    const resp = await fetch('/api/rescore', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({exportId: state.lastExportId}),
+    });
+    const data = await resp.json();
+    if (!resp.ok) { $('#rescoreStatus').textContent = '重跑失败：' + (data.error || resp.status); return; }
+    renderReport(data.report);
+    $('#rescoreStatus').textContent = `已按当前量规重跑 ${data.scores.length} 句评分。`;
+  } catch (e) {
+    $('#rescoreStatus').textContent = '重跑失败：' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
 // ─── 量规编辑 ───
 async function loadRubric() {
   state.rubricDraft = await fetch('/api/rubric').then(r => r.json());
@@ -1292,6 +1329,15 @@ function renderRubric() {
   $('#anchor2').value = rub.levelAnchors[2] || '';
   $('#personaNotes').value = persona.personaNote.join('\n');
   renderDims();
+  const locked = !!rub.locked;
+  $('#lockRubric').textContent = locked ? '解锁量规' : '锁定最终版';
+  $('#lockRubric').title = locked ? '解锁后可继续编辑' : '锁定后保存与恢复默认均不可用';
+  $('#addDim').disabled = locked;
+  $('#saveRubric').disabled = locked;
+  $('#resetRubric').disabled = locked;
+  document.querySelectorAll('#dimRows input, #dimRows button, #personaNotes, #anchor0, #anchor1, #anchor2').forEach(el => {
+    el.disabled = locked && el.id !== 'lockRubric';
+  });
 }
 
 function renderDims() {

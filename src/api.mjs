@@ -13,7 +13,7 @@ import {recordLessons, lessonsPromptBlock} from './lessons.mjs';
 import {listScripts, getScript, favoriteScript, drawScript} from './script-library.mjs';
 import {DOCTOR_STYLES, DOCTOR_TAGS, SP_PRESETS} from './personas.mjs';
 import {listScenarios, getScenario} from './scenarios.mjs';
-import {listPersonas, allDims, getPersona, getStore, savePersona, resetStore} from './rubric.mjs';
+import {listPersonas, allDims, getPersona, getStore, savePersona, resetStore, isLocked, setLocked} from './rubric.mjs';
 import {buildScriptDocx} from './docx.mjs';
 import * as audio from './audio.mjs';
 import {COUNTRIES, LANGUAGES, RELIGIONS, DIETS, TABOOS, PERSONALITIES, LITERACIES, GENDERS, DEPARTMENTS, DOCTOR_LANGUAGES, DISEASE_EXAMPLES, PRESET_PATIENTS, DISEASE_DEPARTMENT, findDepartment} from './pools.mjs';
@@ -871,10 +871,10 @@ async function route(request, env) {
     });
   }
 
-  // 量规后台化后，读接口同样关闭：评分仍按服务端存档执行，但访客拿不到维度与评语要求
+  // 量规读取：RUBRIC_PUBLIC=1 时开放，返回当前量规与锁定状态
   if (routeName === 'GET /api/rubric') {
     if (env.RUBRIC_PUBLIC !== '1') throw err('量规已后台化（RUBRIC_PUBLIC=0），不对访客开放。', 403);
-    return json(getStore());
+    return json({...getStore(), locked: isLocked()});
   }
 
   if (routeName === 'POST /api/rubric/save') {
@@ -888,6 +888,36 @@ async function route(request, env) {
     if (env.RUBRIC_PUBLIC !== '1') throw err('量规编辑已后台化（RUBRIC_PUBLIC=0），请通过服务器本地环境修改。', 403);
     resetStore();
     return json({ok: true});
+  }
+
+  if (routeName === 'POST /api/rubric/lock') {
+    if (env.RUBRIC_PUBLIC !== '1') throw err('量规锁定已后台化（RUBRIC_PUBLIC=0）。', 403);
+    const body = await request.json().catch(() => ({}));
+    return json({ok: true, locked: setLocked(body.locked !== false)});
+  }
+
+  if (routeName === 'POST /api/rescore') {
+    // 同一份剧本按当前量规重跑评分：复用存档中的原话与译文，仅重新调用评判员
+    const body = await request.json().catch(() => ({}));
+    const item = archive.get(String(body.exportId || ''));
+    if (!item) throw err('导出记录不存在或已过期，请重新演练后再重跑评分。', 404);
+    const {state, extra} = item;
+    const pairs = extra.pairs || buildPairs(state);
+    if (!pairs.length) throw err('该存档没有可重跑的对照句。', 400);
+
+    const fresh = {
+      ...state,
+      settings: {...state.settings, customPrompts: state.settings.customPrompts || null},
+      scores: [],
+    };
+    const scores = [];
+    for (const p of pairs) {
+      const s = await judgeTurn(env, fresh, p.original, p.translated, undefined);
+      scores.push(s);
+    }
+    fresh.scores = scores;
+    const report = scoreReport(fresh);
+    return json({ok: true, report, scores, pairs});
   }
 
   if (routeName === 'GET /api/prompts') {
