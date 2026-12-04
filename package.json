@@ -7,7 +7,9 @@
     "start": "node server.mjs",
     "test": "node --test test/*.test.mjs",
     "coverage": "node scripts/coverage.mjs",
-    "model-compare": "node scripts/model-compare.mjs"
+    "model-compare": "node scripts/model-compare.mjs",
+    "asr:download": "python scripts/download-asr-model.py",
+    "asr:start": "python scripts/local-asr.py"
   },
   "engines": {
     "node": ">=22"

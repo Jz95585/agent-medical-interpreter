@@ -11,6 +11,7 @@ npm-debug.log*
 
 # ===== 运行产物（可再生数据不入库） =====
 output/
+models/
 src/.consumer_cache.json
 src/.lessons.json
 server.log*

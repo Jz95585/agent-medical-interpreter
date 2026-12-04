@@ -162,4 +162,27 @@ test('Copilot API 端到端 & 严禁现场语音回退云端 ASR 隐私护栏', 
   t.after(() => sBad.stop());
   const rAsrBad = await fetch(sBad.base + '/api/copilot/asr', {method: 'POST', body: 'fake-audio'});
   assert.equal(rAsrBad.status, 403);
+
+  // 7) 合法本机 127.0.0.1 离线 ASR 正常转发 WAV 并返回转写文本
+  const localAsr = await new Promise(resolve => {
+    const srv = http.createServer((req, res) => {
+      const chunks = [];
+      req.on('data', c => chunks.push(c));
+      req.on('end', () => {
+        res.writeHead(200, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({text: '患者有肾绞痛和血尿', bytes: Buffer.concat(chunks).length}));
+      });
+    });
+    srv.listen(0, '127.0.0.1', () => resolve({port: srv.address().port, close: () => new Promise(r => srv.close(r))}));
+  });
+  t.after(() => localAsr.close());
+  const sLocal = await startServer({LOCAL_ASR_URL: `http://127.0.0.1:${localAsr.port}/asr`});
+  t.after(() => sLocal.stop());
+  const rAsrOk = await fetch(sLocal.base + '/api/copilot/asr', {
+    method: 'POST', headers: {'Content-Type': 'audio/wav'}, body: Buffer.alloc(64),
+  });
+  assert.equal(rAsrOk.status, 200);
+  const asrData = await rAsrOk.json();
+  assert.equal(asrData.text, '患者有肾绞痛和血尿');
+  assert.equal(asrData.bytes, 64);
 });

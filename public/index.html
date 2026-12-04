@@ -195,9 +195,11 @@
         <div class="copilotSecHead">
           <h4>2. 辅助听 · 实时中英术语弹词（含同音纠错）</h4>
           <div class="copilotActions">
+            <button id="copilotMicBtn" class="primary" type="button" title="本机离线语音实时监听（仅发往本机 sherpa-onnx，绝不上云）">🎤 开始离线监听</button>
             <button id="copilotClearBtn" class="ghost" type="button">清空字幕与术语</button>
           </div>
         </div>
+        <p id="copilotMicStatus" class="desc" style="margin:0 0 6px;">离线语音状态：待机（需先启动本机 <code>python scripts/local-asr.py</code>；也可直接在下方输入字幕测试）。</p>
         <div class="copilotInputBar">
           <textarea id="copilotSubInput" rows="2" placeholder="输入或粘贴现场对话字幕（支持中/英及同音错字如“身较痛、雪尿、造影记”，回车或点识别立即弹术语）…"></textarea>
           <button id="copilotScanBtn" class="primary" type="button">识别术语</button>

@@ -200,12 +200,13 @@ async function init() {
   });
   $('#copilotBriefBtn').onclick = () => refreshCopilotBrief();
   $('#copilotScanBtn').onclick = () => scanCopilotSubtitle();
+  $('#copilotMicBtn').onclick = () => toggleCopilotMic();
   $('#copilotSubInput').addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); scanCopilotSubtitle(); }
   });
   $('#copilotClearBtn').onclick = () => {
     state.copilotTerms = [];
-    $('#copilotSubList').innerHTML = '<p class="empty">等待现场字幕输入…（Phase 2 接入本机离线 sherpa-onnx 后将自动流式填入）</p>';
+    $('#copilotSubList').innerHTML = '<p class="empty">等待现场字幕输入…（可点击「🎤 开始离线监听」或直接输入字幕）</p>';
     $('#copilotTermList').innerHTML = '<p class="empty">听到医学术语时将自动弹出中英对照与解释。</p>';
   };
   // 左侧患者/科室参数变更时，若当前在 Copilot 模式则同步刷新诊前提示卡
@@ -1507,11 +1508,11 @@ function renderCopilotBrief(data) {
     : '<p class="empty">当前设定无特殊跨文化冲突或红线预警。可在左栏选择宗教、饮食、文化禁忌或科室，或在右栏「🔒 患者预评估」自由输入情况。</p>';
 }
 
-async function scanCopilotSubtitle() {
+async function scanCopilotSubtitle(overrideText = '') {
   const input = $('#copilotSubInput');
-  const text = input.value.trim();
+  const text = (overrideText || input.value).trim();
   if (!text) return;
-  input.value = '';
+  if (!overrideText) input.value = '';
   const subList = $('#copilotSubList');
   const emptySub = subList.querySelector('.empty');
   if (emptySub) emptySub.remove();
@@ -1536,6 +1537,151 @@ async function scanCopilotSubtitle() {
     }
   } catch (e) {
     setStatus('术语识别失败：' + e.message);
+  }
+}
+
+// ─── Copilot 本机离线实时监听（Web Audio 16kHz WAV + 能量 VAD 自动切句，仅发往本机 /api/copilot/asr）───
+let copilotMic = null;
+
+function downsampleTo16k(float32, inputRate) {
+  const targetRate = 16000;
+  if (inputRate === targetRate) return float32;
+  const ratio = inputRate / targetRate;
+  const newLen = Math.round(float32.length / ratio);
+  const out = new Float32Array(newLen);
+  for (let i = 0; i < newLen; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(float32.length, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    for (let j = start; j < end; j++) sum += float32[j];
+    out[i] = end > start ? sum / (end - start) : 0;
+  }
+  return out;
+}
+
+function encodeWav16k(samples) {
+  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const view = new DataView(buf);
+  const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + samples.length * 2, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, 16000, true);
+  view.setUint32(28, 32000, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, samples.length * 2, true);
+  let off = 44;
+  for (let i = 0; i < samples.length; i++, off += 2) {
+    const v = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(off, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+  }
+  return new Blob([buf], {type: 'audio/wav'});
+}
+
+function stopCopilotMic(msg) {
+  if (!copilotMic) return;
+  try { copilotMic.proc.disconnect(); } catch {}
+  try { copilotMic.src.disconnect(); } catch {}
+  try { copilotMic.ctx.close(); } catch {}
+  try { copilotMic.stream.getTracks().forEach(t => t.stop()); } catch {}
+  copilotMic = null;
+  const btn = $('#copilotMicBtn');
+  if (btn) btn.textContent = '🎤 开始离线监听';
+  if ($('#copilotMicStatus')) $('#copilotMicStatus').textContent = msg || '离线语音状态：已停止监听。';
+}
+
+async function flushCopilotAudio(chunks, inputRate) {
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  if (total < inputRate * 0.35) return;
+  const merged = new Float32Array(total);
+  let off = 0;
+  for (const c of chunks) { merged.set(c, off); off += c.length; }
+  const wav = encodeWav16k(downsampleTo16k(merged, inputRate));
+  const statusEl = $('#copilotMicStatus');
+  if (statusEl) statusEl.textContent = '离线语音状态：本机识别中…';
+  try {
+    const resp = await fetch('/api/copilot/asr', {
+      method: 'POST',
+      headers: {'Content-Type': 'audio/wav'},
+      body: wav,
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      stopCopilotMic('离线语音不可用：' + (data.error || ('HTTP ' + resp.status)));
+      return;
+    }
+    if (statusEl && copilotMic) statusEl.textContent = '离线语音状态：🎙 正在本地实时监听（音频不出本机）…';
+    if (data.text && data.text.trim()) {
+      await scanCopilotSubtitle(data.text.trim());
+    }
+  } catch (e) {
+    stopCopilotMic('离线语音连接失败：' + friendlyError(e.message));
+  }
+}
+
+async function toggleCopilotMic() {
+  if (copilotMic) {
+    const pending = copilotMic.chunks.slice();
+    const sr = copilotMic.ctx.sampleRate;
+    stopCopilotMic('离线语音状态：已停止监听。');
+    if (pending.length) await flushCopilotAudio(pending, sr);
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    $('#copilotMicStatus').textContent = window.isSecureContext
+      ? '当前浏览器不支持麦克风录音。'
+      : '手机/远程浏览器录音需要 HTTPS 连接，请改用 https 地址或本地 localhost。';
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = ctx.createMediaStreamSource(stream);
+    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    const chunks = [];
+    let hasVoice = false;
+    let silenceFrames = 0;
+    let voiceFrames = 0;
+    const THRESHOLD = 0.015;
+    const SILENCE_LIMIT = Math.ceil((ctx.sampleRate / 4096) * 0.85); // 停顿 ~0.85s 自动切句
+    const MAX_FRAMES = Math.ceil((ctx.sampleRate / 4096) * 4.5);     // 最长 4.5s 强制切句
+
+    proc.onaudioprocess = (ev) => {
+      if (!copilotMic) return;
+      const buf = new Float32Array(ev.inputBuffer.getChannelData(0));
+      let sumSq = 0;
+      for (let i = 0; i < buf.length; i++) sumSq += buf[i] * buf[i];
+      const rms = Math.sqrt(sumSq / buf.length);
+      if (rms > THRESHOLD) {
+        hasVoice = true;
+        silenceFrames = 0;
+        voiceFrames += 1;
+        chunks.push(buf);
+      } else if (hasVoice) {
+        silenceFrames += 1;
+        chunks.push(buf);
+      }
+      if (hasVoice && (silenceFrames >= SILENCE_LIMIT || voiceFrames >= MAX_FRAMES)) {
+        const snap = chunks.splice(0, chunks.length);
+        hasVoice = false;
+        silenceFrames = 0;
+        voiceFrames = 0;
+        flushCopilotAudio(snap, ctx.sampleRate);
+      }
+    };
+    src.connect(proc);
+    proc.connect(ctx.destination);
+    copilotMic = {stream, ctx, src, proc, chunks};
+    $('#copilotMicBtn').textContent = '⏹ 停止离线监听';
+    $('#copilotMicStatus').textContent = '离线语音状态：🎙 正在本地实时监听（音频不出本机）…';
+  } catch (e) {
+    $('#copilotMicStatus').textContent = '无法打开麦克风：' + friendlyError(e.message);
   }
 }
 
