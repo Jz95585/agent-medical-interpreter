@@ -137,10 +137,29 @@ function buildScriptDocx(record) {
     {text: '演练模式：', bold: true}, {text: `${({auto: '模式1 · 智能体自动演练', drill: '模式3 · 用户扮演译员', m2: '模式2 · 用户扮演医生（直接用外语与患者沟通，无译员）'})[s.mode] || s.mode} · 共 ${record.rounds ?? '—'} 句${record.hintUsed ? ` · 演练中使用参考建议 ${record.hintUsed} 次` : ''} · 评分量规：${s.mode === 'm2' ? '医护英语沟通（医生）' : personaLabelOf(s.interpreterType)}`},
   ]));
 
-  // 二、剧本正文
+  // 二、剧本正文（先诊前沟通，再正式问诊）
   ps.push(para([{text: '二、剧本正文', bold: true, size: 28}], {before: 200}));
+  const intakeLogs = (record.log || []).filter(e => e.stage === 'intake');
+  const mainLogs = (record.log || []).filter(e => e.stage !== 'intake');
+
+  if (intakeLogs.length) {
+    ps.push(para([{text: '（一）诊前沟通', bold: true, size: 24}], {before: 120}));
+    for (const e of intakeLogs) {
+      if (e.role === 'receptionist') {
+        ps.push(para([{text: '前台护士：', bold: true}, {text: e.content}]));
+      } else if (e.role === 'patient') {
+        ps.push(para([{text: `${pi.name || '患者'}：`, bold: true}, {text: e.content}]));
+      } else if (e.role === 'interpreter') {
+        ps.push(para([{text: `${interpreterName}（诊前沟通）：`, bold: true}, {text: e.content}]));
+      }
+    }
+  }
+
+  if (mainLogs.length) {
+    ps.push(para([{text: '（二）正式问诊', bold: true, size: 24}], {before: 120}));
+  }
   let lastRound = 0;
-  for (const e of record.log || []) {
+  for (const e of mainLogs) {
     if (e.role === 'doctor') {
       lastRound += 1;
       ps.push(para([{text: `【第 ${lastRound} 轮】`, bold: true, size: 20, color: '808080'}], {before: 160, after: 60}));

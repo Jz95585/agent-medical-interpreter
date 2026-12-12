@@ -37,10 +37,12 @@ test('recordLessons 与 lessonsPromptBlock 闭环', t => {
   };
   assert.equal(recordLessons(env, state).recorded, 2, '两个低分句入库');
 
-  // 阈值去噪：同类问题只出现 1 次时不注入
-  assert.equal(lessonsPromptBlock(env), '', '单次低分不足 MIN_COUNT，不注入');
+  // 阈值去噪：同类问题出现 1 次即注入（MIN_COUNT=1）
+  const firstBlock = lessonsPromptBlock(env);
+  assert.ok(firstBlock.includes('历史扣分教训'), '单次低分即应注入教训块');
+  assert.ok(firstBlock.includes('不增译的前提下确保'), '漏译类应带平衡语');
 
-  // 第二场再犯同类 → count=2 → 注入
+  // 第二场再犯同类 → count=2 → 仍注入
   recordLessons(env, {scores: [{percent: 60, comment: '又漏译了剂量信息', revision: ''}]});
   const block = lessonsPromptBlock(env);
   assert.ok(block.includes('历史扣分教训'), '达到阈值后应注入教训块');
