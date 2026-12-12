@@ -7,7 +7,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const LOW_SCORE_PERCENT = 70;   // 低于此百分制分值的句子计入归因
-const MIN_COUNT = 2;            // 同类问题累计 ≥2 次才生成教训（去噪：过滤评分噪声）
+const MIN_COUNT = 1;            // 同类问题出现即生成教训（去噪：仅过滤评分噪声）
 const MAX_LESSONS = 10;         // 存储上限（按频次保留）
 const MAX_INJECT = 6;           // 注入提示词的教训条数上限（防上下文膨胀）
 const MAX_EXAMPLES = 3;
