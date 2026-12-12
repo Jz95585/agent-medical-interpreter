@@ -872,14 +872,14 @@ function handleAutoEvent(ev) {
     }
     case 'round': break;
     case 'message': {
-      const rnd = ev.round ? `第${ev.round}轮` : '诊前接入';
+      const rnd = ev.round ? `第${ev.round}轮` : '诊前沟通';
       if (ev.speaker === 'doctor') bubble('#doctorCol', `${roleLabel()} · ${rnd}`, ev.text, '', ev.lang);
       else if (ev.speaker === 'patient') bubble('#patientCol', `患者 · ${rnd}`, ev.text, '', ev.lang);
-      else if (ev.speaker === 'receptionist') bubble('#doctorCol', '前台 · 诊前接入', ev.text, '', ev.lang, '', 'receptionist');
-      else bubble('#interpCol', ev.dir === 'to_patient' ? `译给患者（${ev.lang}）` : `译给${roleLabel()}（${ev.lang}）`, ev.text, '', ev.lang, ev.dir);
+      else if (ev.speaker === 'receptionist') bubble('#doctorCol', '前台 · 诊前沟通', ev.text, '', ev.lang, '', 'receptionist');
+      else bubble('#interpCol', ev.dir === 'to_patient' ? `诊前沟通（${ev.lang}）` : `译给${roleLabel()}（${ev.lang}）`, ev.text, '', ev.lang, ev.dir);
       break;
     }
-    case 'score': addScoreCard(ev.score, `${ev.round ? '第' + ev.round + '轮' : '诊前接入'} · ${dirLabel(ev.for)}`, lastMsg('.msg.interpreter')); break;
+    case 'score': addScoreCard(ev.score, `${ev.round ? '第' + ev.round + '轮' : '诊前沟通'} · ${dirLabel(ev.for)}`, lastMsg('.msg.interpreter')); break;
     case 'done': {
       $('#stopBtn').hidden = true;
       $('#stopBtn').disabled = false;
@@ -929,10 +929,11 @@ async function startDrill() {
   $('#patientLangLabel').textContent = data.settings.patientLanguage;
   $('#langPair').textContent = `${data.settings.doctorLanguage} ↔ ${data.settings.patientLanguage}`;
   // 诊前接入：路径①先展示前台引荐词（要翻译），路径②直接领开场任务
-  if (data.first) bubble('#doctorCol', '前台 · 诊前接入', data.first.text, '', data.first.lang, '', 'receptionist');
+  if (data.first) bubble('#doctorCol', '前台 · 诊前沟通', data.first.text, '', data.first.lang, '', 'receptionist');
   state.pending = {original: data.intakeTask, round: 0};
   state.pendingTarget = 'to_patient';
   $('#inputHint').textContent = data.intakeHint;
+  $('#refBox').hidden = true; // 新会话清空旧参考建议，避免不同步
   $('#inputBox').hidden = false;
   $('#translationInput').value = '';
   setStatus(`患者：${data.patientInfo.name}（${data.patientInfo.age}岁 · ${data.patientInfo.country}）· 诊前接入：请先完成开场（${data.intake.path === 'reception' ? '前台引荐' : '译员迎候'}路径）`);
@@ -957,7 +958,7 @@ async function submitTranslation() {
     if (!resp.ok) { const m = friendlyError(data.error || ('HTTP ' + resp.status)); setStatus('出错：' + m); showAlert('出错：' + m); return; }
 
     if (data.score) {
-      addScoreCard(data.score, `${state.pending.round ? '第' + state.pending.round + '轮' : '诊前接入'} · 我的译文`, lastMsg('.msg.interpreter'));
+      addScoreCard(data.score, `${state.pending.round ? '第' + state.pending.round + '轮' : '诊前沟通'} · 我的译文`, lastMsg('.msg.interpreter'));
       state.aiTotals.push(data.score.percent ?? Math.round(data.score.total / data.score.perfect * 100));
     } else {
       state.aiTotals.push(null);
@@ -975,19 +976,20 @@ async function submitTranslation() {
       return;
     }
     if (data.reply) {
-      // 诊前接入中患者的应答（与医生开场同批返回时，先画患者气泡）
-      bubble('#patientCol', `患者 · 诊前接入`, data.reply.text, '', data.reply.lang);
+      // 诊前沟通中患者的应答（与医生开场同批返回时，先画患者气泡）
+      bubble('#patientCol', `患者 · 诊前沟通`, data.reply.text, '', data.reply.lang);
       // 显性说明：诊前应答属患者与译员的接入沟通、不转达医生，无需翻译——避免被误读为"跳过译员"
-      setStatus('诊前接入完成：患者应答无需翻译（诊前对话不转达医生），已进入问诊环节，请翻译医生的话。');
+      setStatus('诊前沟通完成：患者应答无需翻译（诊前对话不转达医生），已进入问诊环节，请翻译医生的话。');
     }
     if (data.next) {
+      $('#refBox').hidden = true; // 推进到下一句时清空旧参考建议，避免停留在上一句
       if (data.next.speaker === 'task') {
         // 诊前接入任务卡（如原则阐述）：不进气泡，直接更新待办与输入提示
         state.pending = {original: data.next.text, round: data.next.round};
         state.pendingTarget = 'to_patient';
         $('#inputHint').textContent = data.next.hint || '';
       } else {
-        const rnd = data.next.round ? `第${data.next.round}轮` : '诊前接入';
+        const rnd = data.next.round ? `第${data.next.round}轮` : '诊前沟通';
         const col = data.next.speaker === 'doctor' ? '#doctorCol' : '#patientCol';
         bubble(col, `${data.next.speaker === 'doctor' ? roleLabel() : '患者'} · ${rnd}`, data.next.text, '', data.next.lang);
         state.pending = {original: data.next.text, round: data.next.round};
