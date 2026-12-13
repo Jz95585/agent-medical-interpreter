@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {startServer, post} from './helpers.mjs';
 import {extractSafeTags} from '../src/privacy.mjs';
-import {matchTerms, getHotwords, glossarySize} from '../src/glossary.mjs';
+import {matchTerms, correctMedicalText, getHotwords, glossarySize, glossaryStats} from '../src/glossary.mjs';
 import {buildPreVisitBrief, assessPatientRisk} from '../src/copilot.mjs';
 
 function mockLLM(handler) {
@@ -185,4 +185,68 @@ test('Copilot API 端到端 & 严禁现场语音回退云端 ASR 隐私护栏', 
   const asrData = await rAsrOk.json();
   assert.equal(asrData.text, '患者有肾绞痛和血尿');
   assert.equal(asrData.bytes, 64);
+
+  // 8) 离线 ASR 误听专业药物/疾病名时，/api/copilot/asr 自动应用医学白名单同音纠偏
+  const localAsrTypo = await new Promise(resolve => {
+    const srv = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        res.writeHead(200, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({text: '患者平时吃安绿地平和二假双瓜，怀疑有头包曲松过敏'}));
+      });
+    });
+    srv.listen(0, '127.0.0.1', () => resolve({port: srv.address().port, close: () => new Promise(r => srv.close(r))}));
+  });
+  t.after(() => localAsrTypo.close());
+  const sTypo = await startServer({LOCAL_ASR_URL: `http://127.0.0.1:${localAsrTypo.port}/asr`});
+  t.after(() => sTypo.stop());
+  const rTypo = await fetch(sTypo.base + '/api/copilot/asr', {
+    method: 'POST', headers: {'Content-Type': 'audio/wav', 'X-Copilot-Dept': encodeURIComponent('心血管内科')}, body: Buffer.alloc(64),
+  });
+  assert.equal(rTypo.status, 200);
+  const typoData = await rTypo.json();
+  assert.ok(typoData.text.includes('氨氯地平'), '应纠偏“安绿地平”→“氨氯地平”，实际：' + typoData.text);
+  assert.ok(typoData.text.includes('二甲双胍'), '应纠偏“二假双瓜”→“二甲双胍”，实际：' + typoData.text);
+  assert.ok(typoData.text.includes('头孢曲松'), '应纠偏“头包曲松”→“头孢曲松”，实际：' + typoData.text);
+  assert.ok(typoData.corrections.length >= 3);
+});
+
+test('扩展权威医学/药物/ICD-11 词库：规模、精准弹词、全汉字同音纠错与日常对话零误伤', () => {
+  const stats = glossaryStats();
+  assert.ok(stats.total >= 15000, '融合词库应包含 15,000+ 条权威术语，实际：' + stats.total);
+  assert.ok(stats.byCategory.drug >= 1000, '药物词条应 >= 1000，实际：' + stats.byCategory.drug);
+  assert.ok(stats.byCategory.disease >= 10000, '疾病词条应 >= 10000，实际：' + stats.byCategory.disease);
+
+  // 1) 复杂临床句同音纠偏 + 弹词（覆盖药物、疾病、检查）
+  const noisy = '医生开了安绿地平和阿莫希林，排查急兴兰尾炎和心芳颤动，再查个超生心动图';
+  const {correctedText, corrections} = correctMedicalText(noisy, {dept: '心血管内科'});
+  assert.ok(correctedText.includes('氨氯地平'));
+  assert.ok(correctedText.includes('阿莫西林'));
+  assert.ok(correctedText.includes('急性阑尾炎'));
+  assert.ok(correctedText.includes('心房颤动'));
+  assert.ok(correctedText.includes('超声心动图'));
+  assert.ok(corrections.length >= 5);
+
+  const hits = matchTerms(noisy, {dept: '心血管内科', role: 'interpreter', limit: 10});
+  const zhSet = new Set(hits.map(h => h.zh));
+  for (const expected of ['氨氯地平', '阿莫西林', '急性阑尾炎', '心房颤动', '超声心动图']) {
+    assert.ok(zhSet.has(expected), `应弹出候选词「${expected}」，实际命中：${[...zhSet].join('、')}`);
+  }
+  const afib = hits.find(h => h.zh === '心房颤动');
+  assert.ok(afib.en.toLowerCase().includes('atrial fibrillation'));
+  assert.ok(afib.code || afib.source, '扩展词条应携带权威出处或 ICD-11 编码');
+
+  // 2) 日常对话零误伤：寒暄与普通生活描述绝不能被误纠偏
+  const casual = '您好，我今天有点不舒服，大概有一个月没睡好了，请问怎么挂号，谢谢医生';
+  const casualRes = correctMedicalText(casual);
+  assert.equal(casualRes.correctedText, casual, '日常问诊寒暄不得被同音误替换：' + JSON.stringify(casualRes.corrections));
+  assert.equal(casualRes.corrections.length, 0);
+
+  // 3) 毫秒级性能基线：100 次查询总耗时 < 250ms
+  const t0 = Date.now();
+  for (let i = 0; i < 100; i++) {
+    matchTerms(noisy, {dept: '心血管内科', limit: 8});
+  }
+  const elapsed = Date.now() - t0;
+  assert.ok(elapsed < 250, `100 次匹配耗时过长：${elapsed}ms`);
 });

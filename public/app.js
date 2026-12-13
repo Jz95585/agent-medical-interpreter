@@ -1561,7 +1561,7 @@ function renderCopilotBrief(data) {
     : '<p class="empty">当前设定无特殊跨文化冲突或红线预警。可在左栏选择宗教、饮食、文化禁忌或科室，或在右栏「🔒 患者预评估」自由输入情况。</p>';
 }
 
-async function scanCopilotSubtitle(overrideText = '') {
+async function scanCopilotSubtitle(overrideText = '', asrCorrections = []) {
   const input = $('#copilotSubInput');
   const text = (overrideText || input.value).trim();
   if (!text) return;
@@ -1581,6 +1581,17 @@ async function scanCopilotSubtitle(overrideText = '') {
       body: JSON.stringify({text, dept: $('#department')?.value || '', role: state.copilotRole}),
     });
     const data = await resp.json();
+    const allCorr = [...(Array.isArray(asrCorrections) ? asrCorrections : []), ...(Array.isArray(data.corrections) ? data.corrections : [])];
+    if (allCorr.length) {
+      const uniq = [];
+      const seen = new Set();
+      for (const c of allCorr) {
+        const k = `${c.from}->${c.to}`;
+        if (!seen.has(k)) { seen.add(k); uniq.push(`${c.from}→${c.to}`); }
+      }
+      const displayTxt = data.correctedText || text;
+      line.innerHTML = `${esc(displayTxt)} <span class="termBadge">医学纠偏：${esc(uniq.join('、'))}</span>`;
+    }
     if (resp.ok && Array.isArray(data.terms) && data.terms.length) {
       // 新命中的术语置顶展示并按中文词去重
       for (const t of data.terms.reverse()) {
@@ -1659,9 +1670,12 @@ async function flushCopilotAudio(chunks, inputRate) {
   const statusEl = $('#copilotMicStatus');
   if (statusEl) statusEl.textContent = '离线语音状态：本机识别中…';
   try {
+    const dept = $('#department')?.value || '';
+    const headers = {'Content-Type': 'audio/wav'};
+    if (dept) headers['X-Copilot-Dept'] = encodeURIComponent(dept);
     const resp = await fetch('/api/copilot/asr', {
       method: 'POST',
-      headers: {'Content-Type': 'audio/wav'},
+      headers,
       body: wav,
     });
     const data = await resp.json().catch(() => ({}));
@@ -1671,7 +1685,7 @@ async function flushCopilotAudio(chunks, inputRate) {
     }
     if (statusEl && copilotMic) statusEl.textContent = '离线语音状态：🎙 正在本地实时监听（音频不出本机）…';
     if (data.text && data.text.trim()) {
-      await scanCopilotSubtitle(data.text.trim());
+      await scanCopilotSubtitle(data.text.trim(), data.corrections || []);
     }
   } catch (e) {
     stopCopilotMic('离线语音连接失败：' + friendlyError(e.message));
@@ -1741,7 +1755,7 @@ async function toggleCopilotMic() {
 function renderCopilotTerms() {
   const box = $('#copilotTermList');
   if (!state.copilotTerms.length) {
-    box.innerHTML = '<p class="empty">听到医学术语时将自动弹出中英对照与解释。</p>';
+    box.innerHTML = '<p class="empty">听到医学术语、药物或疾病名称时将自动弹出中英对照与权威出处（已内置 16,900+ 离线双语医学词条）。</p>';
     return;
   }
   const isDoc = state.copilotRole === 'doctor';
@@ -1749,10 +1763,12 @@ function renderCopilotTerms() {
     <div class="termHead">
       <span class="termZh">${esc(t.zh)}</span>
       <span class="termEn">${esc(t.en)}</span>
+      ${t.category ? `<span class="termBadge">${esc(t.category)}</span>` : ''}
       ${t.corrected ? `<span class="termBadge">同音纠错：${esc(t.matchedText)} → ${esc(t.zh)}</span>` : ''}
     </div>
-    <div class="termNote"><b>专业释义：</b>${esc(t.proNote)}</div>
-    <div class="termNote"><b>通俗表达：</b>${esc(t.plainZh)} / <i>${esc(t.plainEn)}</i></div>
+    ${t.proNote ? `<div class="termNote"><b>专业释义：</b>${esc(t.proNote)}</div>` : ''}
+    ${(t.plainZh || t.plainEn) ? `<div class="termNote"><b>通俗表达：</b>${esc(t.plainZh || '')}${t.plainZh && t.plainEn ? ' / ' : ''}${t.plainEn ? `<i>${esc(t.plainEn)}</i>` : ''}</div>` : ''}
+    ${t.source ? `<div class="termNote" style="color:var(--muted,#666);font-size:12px;">来源：${esc(t.source)}${t.code ? ` · ICD-11 ${esc(t.code)}` : ''}</div>` : ''}
     ${isDoc && t.doctorTip ? `<div class="termTip">🩺 医生表达参考：${esc(t.doctorTip)}</div>` : ''}
   </div>`).join('');
 }

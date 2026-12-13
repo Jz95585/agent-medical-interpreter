@@ -294,5 +294,101 @@
     "plainZh": "不能吃含面筋/麦类成分的食物，有些药片辅料也要留意",
     "plainEn": "avoiding wheat and gluten-containing foods; some pill fillers may also need checking",
     "doctorTip": "用药核对：We can check with the pharmacy to make sure your medication contains no gluten fillers."
+  },
+  {
+    "zh": "阿莫西林", "en": "amoxicillin", "aliases": ["羟氨苄青霉素", "阿莫西林胶囊"],
+    "dept": ["药剂科", "呼吸内科", "全科", "急诊科"], "category": "drug",
+    "proNote": "广谱半合成青霉素类β-内酰胺抗生素，用药前必须核查青霉素过敏史。",
+    "plainZh": "常见的青霉素类消炎药，用之前一定要确认对青霉素不过敏",
+    "plainEn": "a common penicillin-type antibiotic; always check for penicillin allergy first",
+    "doctorTip": "用药核查：Have you ever had an allergic reaction to penicillin or amoxicillin?"
+  },
+  {
+    "zh": "阿司匹林", "en": "aspirin", "aliases": ["乙酰水杨酸", "acetylsalicylic acid"],
+    "dept": ["心血管内科", "神经内科", "药剂科"], "category": "drug",
+    "proNote": "水杨酸类抗血小板/解热镇痛药，低剂量常用于心脑血管疾病二级预防，需注意消化道出血风险。",
+    "plainZh": "常用的抗血小板或止痛药，长期小剂量吃可防血栓，但要注意胃部不适或出血",
+    "plainEn": "a blood-thinning and pain-relief medicine often taken in low doses to prevent clots; watch for stomach bleeding",
+    "doctorTip": "问诊可用：Are you taking daily low-dose aspirin, and have you noticed any stomach pain or dark stools?"
+  },
+  {
+    "zh": "对乙酰氨基酚", "en": "acetaminophen (paracetamol)", "aliases": ["扑热息痛", "泰诺林", "acetaminophen", "paracetamol"],
+    "dept": ["全科", "急诊科", "儿科", "药剂科"], "category": "drug",
+    "proNote": "解热镇痛药，日剂量不可超限，注意避免与复方感冒药叠加导致肝损伤。",
+    "plainZh": "常见退烧止痛药（如泰诺林），不要和其他复方感冒药叠着吃以免伤肝",
+    "plainEn": "a common fever and pain reducer; avoid doubling up with combination cold medicines to protect the liver",
+    "doctorTip": "安全提醒：Check other cold medicines so you do not accidentally take too much acetaminophen."
+  },
+  {
+    "zh": "阿托伐他汀", "en": "atorvastatin", "aliases": ["立普妥", "阿托伐他汀钙"],
+    "dept": ["心血管内科", "内分泌科", "药剂科"], "category": "drug",
+    "proNote": "HMG-CoA 还原酶抑制剂（他汀类调脂药），降低 LDL-C，需随访肝酶与肌痛症状。",
+    "plainZh": "他汀类降血脂药，如出现不明原因肌肉酸痛或乏力要及时复诊",
+    "plainEn": "a statin medicine that lowers cholesterol; let your doctor know if you develop unexplained muscle aches",
+    "doctorTip": "随访可用：Have you had any new muscle pain or weakness since starting atorvastatin?"
+  },
+  {
+    "zh": "氯吡格雷", "en": "clopidogrel", "aliases": ["波立维", "硫酸氢氯吡格雷"],
+    "dept": ["心血管内科", "神经内科", "药剂科"], "category": "drug",
+    "proNote": "P2Y12 受体拮抗剂（抗血小板药），用于支架术后及缺血性卒中预防，不可擅自停药。",
+    "plainZh": "防血栓的抗血小板药，支架术后一般不能随便自行停药，注意牙龈或皮肤有无异常出血",
+    "plainEn": "an antiplatelet medicine that prevents blood clots; do not stop it without checking with your doctor",
+    "doctorTip": "用药提醒：Please do not stop clopidogrel on your own, and tell us if you notice unusual bruising or bleeding."
+  },
+  {
+    "zh": "左氧氟沙星", "en": "levofloxacin", "aliases": ["可乐必妥"],
+    "dept": ["呼吸内科", "泌尿外科", "感染科", "药剂科"], "category": "drug",
+    "proNote": "氟喹诺酮类广谱抗菌药，儿童/孕妇一般禁用，注意跟腱炎及光敏反应风险。",
+    "plainZh": "沙星类抗生素，孕妇和未成年人通常不宜使用，服药期间注意有无肌腱疼痛",
+    "plainEn": "a fluoroquinolone antibiotic; usually avoided in pregnancy and children, watch for tendon pain",
+    "doctorTip": "安全提示：Stop and contact us if you feel any pain or swelling in your Achilles tendon while taking levofloxacin."
+  },
+  {
+    "zh": "超声心动图", "en": "echocardiogram", "aliases": ["心脏彩超", "心超", "echo", "TTE"],
+    "dept": ["心血管内科", "影像科"], "category": "exam",
+    "proNote": "利用超声波无创评估心腔结构、瓣膜形态与射血分数等心功能指标。",
+    "plainZh": "心脏彩超，无痛无辐射，用来看心脏结构和跳动泵血功能",
+    "plainEn": "a painless ultrasound scan of the heart that checks heart chambers, valves, and pumping function",
+    "doctorTip": "检查解释：An echocardiogram is a painless ultrasound to see how well your heart valves and muscles are working."
+  },
+  {
+    "zh": "血常规", "en": "complete blood count (CBC)", "aliases": ["全血细胞计数", "CBC"],
+    "dept": ["全科", "急诊科", "血液科", "内科"], "category": "exam",
+    "proNote": "基础血液检查，评估白细胞、红细胞、血红蛋白及血小板计数，辅助判断感染与贫血。",
+    "plainZh": "最基础的抽血化验，主要看有没有发炎感染、贫血或血小板异常",
+    "plainEn": "a routine blood test checking red cells, white cells, and platelets for infection or anemia",
+    "doctorTip": "检查说明：We will start with a complete blood count to check for signs of infection or anemia."
+  },
+  {
+    "zh": "尿常规", "en": "urinalysis", "aliases": ["尿液常规检查", "UA"],
+    "dept": ["泌尿外科", "肾内科", "全科"], "category": "exam",
+    "proNote": "尿液理学、化学及沉渣检查，筛查血尿、蛋白尿、白细胞及尿糖异常。",
+    "plainZh": "化验小便，看里面有没有红细胞、白细胞、蛋白或感染迹象",
+    "plainEn": "a simple urine test to check for blood, protein, or signs of infection",
+    "doctorTip": "采样指导：Please provide a midstream urine sample for the urinalysis."
+  },
+  {
+    "zh": "肝功能", "en": "liver function test (LFT)", "aliases": ["肝功检查", "LFT", "转氨酶"],
+    "dept": ["消化内科", "感染科", "全科"], "category": "exam",
+    "proNote": "通过检测 ALT、AST、胆红素、白蛋白等指标评估肝细胞损伤与合成代谢功能。",
+    "plainZh": "抽血看肝脏指标（如转氨酶、胆红素）是否正常",
+    "plainEn": "a blood test checking liver enzymes and bilirubin to see how well the liver is working",
+    "doctorTip": "检查说明：We will check your liver function tests before adjusting your medication."
+  },
+  {
+    "zh": "肾功能", "en": "renal function test (RFT)", "aliases": ["肾功检查", "肌酐", "eGFR", "kidney function test"],
+    "dept": ["肾内科", "泌尿外科", "全科"], "category": "exam",
+    "proNote": "主要检测血肌酐、尿素氮及估算肾小球滤过率（eGFR），用于评估肾脏排泄功能及造影/用药安全。",
+    "plainZh": "抽血看肾脏排毒功能（如肌酐指标），也是决定能不能打增强造影剂的重要依据",
+    "plainEn": "a blood test checking creatinine and kidney filtration before certain medicines or contrast scans",
+    "doctorTip": "检查说明：We need to check your kidney function first to make sure contrast dye and medications are safe."
+  },
+  {
+    "zh": "肺栓塞", "en": "pulmonary embolism (PE)", "aliases": ["肺动脉栓塞", "PE"],
+    "dept": ["呼吸内科", "心血管内科", "急诊科"], "category": "disease",
+    "proNote": "血栓或其他栓子阻塞肺动脉系统引起的危急重症，常表现为突发呼吸困难、胸痛或咯血。",
+    "plainZh": "血块堵住了肺里的血管，容易突然喘不上气或胸痛，需要急诊尽快排查处理",
+    "plainEn": "a serious blood clot blocking an artery in the lung, often causing sudden shortness of breath or chest pain",
+    "doctorTip": "急诊警示：Sudden shortness of breath and chest pain need urgent evaluation to rule out a pulmonary embolism."
   }
 ]

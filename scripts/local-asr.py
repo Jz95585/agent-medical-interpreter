@@ -3,6 +3,8 @@
 本机离线语音识别边车服务（Local Offline ASR Sidecar）
 - 仅监听 127.0.0.1（默认端口 8791），音频 0 字节离开本机，满足医疗现场伦理合规；
 - 基于 sherpa-onnx + SenseVoiceSmall (INT8)，普通电脑 CPU 即可实时转写中/英/日/韩/粤语；
+- 内置离线医学/药物白名单同音纠错后处理（加载 data/glossary.json + data/medical-lexicon.json + data/pinyin-map.json），
+  针对 3+ 字专业医学/药物术语与核心 2 字临床词做毫秒级纠偏，不误伤常规对话；
 - 直接接收 16kHz 单声道 16-bit WAV（由前端 Web Audio API 录制），零 ffmpeg 依赖；
 - 提供 GET /health 与 POST /asr 接口。
 """
@@ -18,9 +20,175 @@ import numpy as np
 import sherpa_onnx
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA_DIR = os.path.join(ROOT, "data")
 MODEL_DIR = os.environ.get("ASR_MODEL_DIR") or os.path.join(ROOT, "models", "sense-voice-int8")
 PORT = int(os.environ.get("LOCAL_ASR_PORT") or 8791)
 NUM_THREADS = int(os.environ.get("ASR_THREADS") or max(2, min(4, os.cpu_count() or 2)))
+
+CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
+PURE_CJK_RE = re.compile(r"^[\u4e00-\u9fff]+$")
+
+COMMON_PHRASE_PY_BLOCK = {
+    "you|mei|you", "bu|zhi|dao", "mei|guan|xi", "zen|me|yang", "shen|me|shi", "yi|ge|yue",
+    "liang|ge|yue", "san|ge|yue", "yi|tian|san", "mei|you|shi", "bu|tai|hao", "hen|duo|ren",
+    "ke|yi|ma", "dui|bu|qi", "mei|shi|me", "zhe|yang|zi", "na|ge|shi", "yi|xia|zi",
+    "duo|chang|shi", "bu|shu|fu", "you|yi|dian", "xiang|wen|yi", "qing|wen|ni",
+}
+
+
+class MedicalCorrector:
+    """零依赖本地离线医学术语同音纠错器（与 Node src/glossary.mjs 共享同一份词库与拼音表）"""
+
+    def __init__(self, data_dir: str):
+        self.pinyin_map: dict[str, str] = {}
+        self.zh_set: set[str] = set()
+        self.phonetic_map: dict[str, list[dict]] = {}
+        self.lexicon_size = 0
+        self._load(data_dir)
+
+    def _to_py(self, text: str) -> str:
+        parts = []
+        for ch in text:
+            py = self.pinyin_map.get(ch)
+            if not py:
+                return ""
+            parts.append(py)
+        return "|".join(parts)
+
+    def _register(self, zh: str, en: str, tier: int, cat: str, dept: list[str], source: str):
+        if not zh:
+            return
+        self.zh_set.add(zh)
+        if not PURE_CJK_RE.match(zh):
+            return
+        min_len = 2 if tier == 1 else 3
+        if len(zh) < min_len or len(zh) > 10:
+            return
+        py = self._to_py(zh)
+        if not py or py in COMMON_PHRASE_PY_BLOCK:
+            return
+        self.phonetic_map.setdefault(py, []).append({
+            "zh": zh, "en": en, "tier": tier, "cat": cat, "dept": dept, "source": source,
+        })
+
+    def _load(self, data_dir: str):
+        py_path = os.path.join(data_dir, "pinyin-map.json")
+        if os.path.exists(py_path):
+            try:
+                with open(py_path, "r", encoding="utf-8") as f:
+                    self.pinyin_map = json.load(f)
+            except Exception as e:
+                print(f"[asr] 警告：加载拼音表失败：{e}", file=sys.stderr)
+
+        seen = set()
+        # Tier 1: 手工精编核心术语
+        g_path = os.path.join(data_dir, "glossary.json")
+        if os.path.exists(g_path):
+            try:
+                with open(g_path, "r", encoding="utf-8") as f:
+                    for it in json.load(f):
+                        zh = str(it.get("zh") or "").strip()
+                        if not zh or zh in seen:
+                            continue
+                        seen.add(zh)
+                        self._register(zh, it.get("en", ""), 1, it.get("category", "term"), it.get("dept") or [], it.get("source", "临床精编术语库"))
+                        for al in it.get("aliases") or []:
+                            if PURE_CJK_RE.match(str(al)):
+                                self.zh_set.add(str(al))
+            except Exception as e:
+                print(f"[asr] 警告：加载 glossary.json 失败：{e}", file=sys.stderr)
+
+        # Tier 2: 16,900+ 条人卫教材 + WHO ICD-11 权威词库
+        l_path = os.path.join(data_dir, "medical-lexicon.json")
+        if os.path.exists(l_path):
+            try:
+                with open(l_path, "r", encoding="utf-8") as f:
+                    payload = json.load(f)
+                sources = payload.get("sources") or {}
+                for it in payload.get("terms") or []:
+                    zh = str(it.get("zh") or "").strip()
+                    if not zh or zh in seen:
+                        continue
+                    seen.add(zh)
+                    sm = sources.get(it.get("src") or "") or {}
+                    src_label = f"《{sm.get('bookTitle')}》" if sm.get("type") == "book" else (f"WHO ICD-11 · {it.get('code')}" if it.get("code") else "WHO ICD-11")
+                    self._register(zh, it.get("en", ""), 2, it.get("cat", "term"), it.get("dept") or [], src_label)
+            except Exception as e:
+                print(f"[asr] 警告：加载 medical-lexicon.json 失败：{e}", file=sys.stderr)
+
+        cat_rank = {"drug": 4, "exam": 3, "symptom": 3, "disease": 2, "procedure": 2, "anatomy": 1, "term": 1}
+        for cands in self.phonetic_map.values():
+            cands.sort(key=lambda x: (x["tier"], -cat_rank.get(x["cat"], 0), len(x["zh"])))
+        self.lexicon_size = len(seen)
+        print(f"[asr] 离线医学词库已加载：{self.lexicon_size} 条术语，{len(self.phonetic_map)} 条同音索引，{len(self.pinyin_map)} 汉字拼音。", flush=True)
+
+    def _pick(self, cands: list[dict], dept: str):
+        if not cands:
+            return None
+        if not dept or len(cands) == 1:
+            return cands[0]
+        for c in cands:
+            if c["tier"] == 1:
+                return c
+        for c in cands:
+            if any(dept in d or d in dept for d in c["dept"]):
+                return c
+        return cands[0]
+
+    def correct(self, text: str, dept: str = "") -> tuple[str, list[dict]]:
+        if not text or not self.phonetic_map:
+            return text, []
+        corrections = []
+
+        def repl(m):
+            run = m.group(0)
+            out = []
+            i = 0
+            n = len(run)
+            while i < n:
+                exact_len = 0
+                for ln in range(min(12, n - i), 1, -1):
+                    if run[i:i + ln] in self.zh_set:
+                        exact_len = ln
+                        break
+                if exact_len > 0:
+                    out.append(run[i:i + exact_len])
+                    i += exact_len
+                    continue
+
+                matched = None
+                match_len = 0
+                for ln in range(min(10, n - i), 1, -1):
+                    seg = run[i:i + ln]
+                    py = self._to_py(seg)
+                    if not py:
+                        continue
+                    cands = self.phonetic_map.get(py)
+                    if not cands:
+                        continue
+                    cand = self._pick(cands, dept)
+                    if cand and cand["zh"] != seg and (ln >= 3 or cand["tier"] == 1):
+                        matched = cand
+                        match_len = ln
+                        break
+                if matched:
+                    seg = run[i:i + match_len]
+                    out.append(matched["zh"])
+                    corrections.append({
+                        "from": seg,
+                        "to": matched["zh"],
+                        "en": matched["en"],
+                        "source": matched["source"],
+                    })
+                    i += match_len
+                else:
+                    out.append(run[i])
+                    i += 1
+            return "".join(out)
+
+        fixed = CJK_RUN_RE.sub(repl, text)
+        return fixed, corrections
+
 
 def load_recognizer():
     model_path = os.path.join(MODEL_DIR, "model.int8.onnx")
@@ -40,6 +208,7 @@ def load_recognizer():
     print("[asr] 模型加载完成，就绪。", flush=True)
     return rec
 
+
 def decode_wav_bytes(data: bytes):
     """解码标准 WAV（支持 16-bit PCM，自动转单声道 float32）"""
     with wave.open(io.BytesIO(data), "rb") as wf:
@@ -54,13 +223,18 @@ def decode_wav_bytes(data: bytes):
         samples = samples.reshape(-1, nch).mean(axis=1)
     return samples, sr
 
+
 # SenseVoice 输出可能带情感/语种元标签（如 <|zh|><|NEUTRAL|><|Speech|>），清洗为纯文本
 TAG_RE = re.compile(r"<\|[^|]+\|>")
+
 
 def clean_text(raw: str) -> str:
     return TAG_RE.sub("", raw or "").strip()
 
+
 RECOGNIZER = None
+CORRECTOR = None
+
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
@@ -76,7 +250,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.split("?")[0] == "/health":
-            return self._send_json({"ok": True, "engine": "sherpa-onnx-sense-voice-int8", "modelDir": MODEL_DIR})
+            return self._send_json({
+                "ok": True,
+                "engine": "sherpa-onnx-sense-voice-int8",
+                "modelDir": MODEL_DIR,
+                "lexiconSize": CORRECTOR.lexicon_size if CORRECTOR else 0,
+                "pinyinSize": len(CORRECTOR.pinyin_map) if CORRECTOR else 0,
+            })
         return self._send_json({"error": "Not found"}, 404)
 
     def do_POST(self):
@@ -86,24 +266,35 @@ class Handler(BaseHTTPRequestHandler):
         if length <= 44 or length > 10 * 1024 * 1024:
             return self._send_json({"error": "音频数据为空或超过 10MB 上限"}, 400)
         raw = self.rfile.read(length)
+        dept = ""
+        try:
+            from urllib.parse import unquote
+            dept = unquote(self.headers.get("X-Copilot-Dept") or "").strip()
+        except Exception:
+            dept = ""
         try:
             samples, sr = decode_wav_bytes(raw)
             if len(samples) < sr * 0.15:
-                return self._send_json({"text": "", "duration": round(len(samples) / sr, 2)})
+                return self._send_json({"text": "", "rawText": "", "corrections": [], "duration": round(len(samples) / sr, 2)})
             stream = RECOGNIZER.create_stream()
             stream.accept_waveform(sr, samples)
             RECOGNIZER.decode_stream(stream)
-            text = clean_text(stream.result.text)
+            raw_text = clean_text(stream.result.text)
+            text, corrections = CORRECTOR.correct(raw_text, dept) if CORRECTOR else (raw_text, [])
             return self._send_json({
                 "text": text,
+                "rawText": raw_text,
+                "corrections": corrections,
                 "duration": round(len(samples) / sr, 2),
                 "engine": "sherpa-onnx-sense-voice-int8",
             })
         except Exception as e:
             return self._send_json({"error": f"本地语音识别失败：{e}"}, 500)
 
+
 def main():
-    global RECOGNIZER
+    global RECOGNIZER, CORRECTOR
+    CORRECTOR = MedicalCorrector(DATA_DIR)
     RECOGNIZER = load_recognizer()
     srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     print(f"[asr] 本机离线语音服务已启动：http://127.0.0.1:{PORT}/asr （仅限本机访问）", flush=True)
@@ -113,6 +304,7 @@ def main():
         pass
     finally:
         srv.server_close()
+
 
 if __name__ == "__main__":
     main()

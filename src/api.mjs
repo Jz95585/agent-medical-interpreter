@@ -7,7 +7,7 @@ import {err, callModel, parseJSON} from './llm.mjs';
 import {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, buildPromptPreview, tutorAnswer, intakeOpenTask, intakeReceptionTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, missingPlaceholders, missingRequiredPlaceholders, missingDefaultPlaceholders, isSameLang} from './agents.mjs';
 import {createTracker} from './turn-state.mjs';
 import {buildPreVisitBrief, assessPatientRisk} from './copilot.mjs';
-import {matchTerms, getHotwords, glossarySize} from './glossary.mjs';
+import {matchTerms, correctMedicalText, getHotwords, glossarySize, glossaryStats} from './glossary.mjs';
 import * as msd from './msd.mjs';
 import {recordLessons, lessonsPromptBlock} from './lessons.mjs';
 import {listScripts, getScript, favoriteScript, drawScript} from './script-library.mjs';
@@ -999,13 +999,16 @@ async function route(request, env) {
   if (routeName === 'POST /api/copilot/terms') {
     const body = await request.json().catch(() => ({}));
     const role = body.role === 'doctor' ? 'doctor' : 'interpreter';
-    const terms = matchTerms(body.text || '', {dept: body.dept || '', role, limit: Number(body.limit) || 8});
-    return json({terms, glossarySize: glossarySize()});
+    const dept = body.dept || '';
+    const text = String(body.text || '');
+    const {correctedText, corrections} = correctMedicalText(text, {dept});
+    const terms = matchTerms(text, {dept, role, limit: Number(body.limit) || 8});
+    return json({terms, correctedText, corrections, glossarySize: glossarySize(), stats: glossaryStats()});
   }
 
   if (routeName === 'GET /api/copilot/hotwords') {
     const dept = url.searchParams.get('dept') || '';
-    return json({dept, hotwords: getHotwords(dept), glossarySize: glossarySize()});
+    return json({dept, hotwords: getHotwords(dept), glossarySize: glossarySize(), stats: glossaryStats()});
   }
 
   if (routeName === 'POST /api/copilot/asr') {
@@ -1020,15 +1023,36 @@ async function route(request, env) {
       throw err('隐私保护拦截：LOCAL_ASR_URL 必须指向本机离线服务（127.0.0.1 / localhost），禁止将现场语音转发至外部主机。', 403);
     }
     const ct = request.headers.get('content-type') || 'application/octet-stream';
+    const deptHeader = request.headers.get('x-copilot-dept') || '';
+    const dept = (() => { try { return decodeURIComponent(deptHeader).trim(); } catch { return deptHeader.trim(); } })();
     const buf = await request.arrayBuffer();
     let r;
     try {
-      r = await fetch(localUrl, {method: 'POST', headers: {'Content-Type': ct}, body: buf, signal: request.signal});
+      const fwdHeaders = {'Content-Type': ct};
+      if (deptHeader) fwdHeaders['X-Copilot-Dept'] = deptHeader;
+      r = await fetch(localUrl, {method: 'POST', headers: fwdHeaders, body: buf, signal: request.signal});
     } catch {
       throw err(`本机离线语音服务（${parsed.host}）尚未就绪或未启动，请稍候重试（模型首次加载约需 3–5 秒）。`, 503);
     }
-    const text = await r.text();
-    return new Response(text, {status: r.status, headers: {'Content-Type': r.headers.get('content-type') || 'application/json'}});
+    const rawResp = await r.text();
+    if (!r.ok) {
+      return new Response(rawResp, {status: r.status, headers: {'Content-Type': r.headers.get('content-type') || 'application/json'}});
+    }
+    // 对离线 ASR 输出补充一次 Node 侧医学白名单纠偏，确保任意本机 ASR 边车都能享受 16,900+ 医学/药物/ICD-11 纠错
+    try {
+      const data = JSON.parse(rawResp);
+      if (typeof data.text === 'string' && data.text.trim()) {
+        const {correctedText, corrections} = correctMedicalText(data.text, {dept});
+        if (corrections.length) {
+          data.rawText = data.rawText || data.text;
+          data.text = correctedText;
+          data.corrections = [...(Array.isArray(data.corrections) ? data.corrections : []), ...corrections];
+        }
+      }
+      return json(data, r.status);
+    } catch {
+      return new Response(rawResp, {status: r.status, headers: {'Content-Type': r.headers.get('content-type') || 'application/json'}});
+    }
   }
 
   if (routeName === 'POST /api/auto') {
