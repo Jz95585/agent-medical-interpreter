@@ -16,6 +16,10 @@ src/.consumer_cache.json
 src/.lessons.json
 server.log*
 
+# ===== Python 缓存 =====
+__pycache__/
+*.pyc
+
 # ===== 系统杂项 =====
 Thumbs.db
 .DS_Store

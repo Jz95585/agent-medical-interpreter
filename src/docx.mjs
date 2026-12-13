@@ -2,6 +2,7 @@
 // 结构参考 docs/1. 医学英语情景演练剧本-流感（分析案例）.docx：
 // 标题 → 演练设定（含患者小传）→ 剧本正文（说话人：台词）→ 口译评估记录 → 演练报告 → 剧本讲解
 import {getScenario} from './scenarios.mjs';
+import {apaReference, apaMetaNote, sortReferences} from './apa.mjs';
 
 // ─── CRC32 ───
 const CRC_TABLE = (() => {
@@ -289,6 +290,17 @@ function buildScriptDocx(record) {
         }
       }
     }
+  }
+
+  // 六、参考文献（APA 7th）：仅收录已抓取到作者/日期/链接元数据的条目
+  const citedRefs = sortReferences((record.msdRefs || []).filter(r => r.metadata));
+  if (citedRefs.length) {
+    ps.push(para([{text: '六、参考文献（APA 第 7 版）', bold: true, size: 28}], {before: 200}));
+    citedRefs.forEach((ref, i) => {
+      ps.push(para([{text: `[${i + 1}] ${apaReference(ref)}`, size: 21}], {before: 60, after: 20}));
+      ps.push(para([{text: apaMetaNote(ref), size: 18, color: '808080'}], {after: 20}));
+    });
+    ps.push(para([{text: '说明：MSD 手册条目为持续更新的网络参考条目，无 DOI；按 APA 第 7 版网页格式标注作者、更新日期、站点与原始链接，并注明检索日期。', size: 18, color: '808080'}], {before: 60}));
   }
 
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

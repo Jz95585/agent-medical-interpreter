@@ -7,18 +7,31 @@ import {callModel, parseJSON} from './llm.mjs';
 
 const base = path.dirname(fileURLToPath(import.meta.url));
 const DATA_FILE = path.join(base, '..', 'data', 'msd_diseases_final_new.json');
+const META_FILE = path.join(base, '..', 'data', 'msd-metadata.json');
 const CACHE_FILE = path.join(base, '.consumer_cache.json');
 
-let entries = null; // [{topic, subTopic, title, content}]
+let entries = null; // [{topic, subTopic, title, content, metadata}]
+
+// 引用元数据（作者/审稿人/日期/链接）由 scripts/msd-metadata.py 抓取，按精确标题挂接；
+// 缺失的条目 metadata 为 null，导出时不生成引用，避免错配
+function loadMetadata() {
+  try {
+    return JSON.parse(fs.readFileSync(META_FILE, 'utf8'));
+  } catch {
+    return {};
+  }
+}
 
 function loadEntries() {
   if (entries) return entries;
   const raw = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+  const meta = loadMetadata();
   entries = [];
   for (const [topic, subs] of Object.entries(raw)) {
     for (const [subTopic, titles] of Object.entries(subs)) {
       for (const [title, content] of Object.entries(titles)) {
-        entries.push({topic, subTopic, title: title.trim(), content: String(content).trim()});
+        const name = title.trim();
+        entries.push({topic, subTopic, title: name, content: String(content).trim(), metadata: meta[name] || null});
       }
     }
   }
@@ -90,7 +103,10 @@ function search(query, topN = 3) {
     if (score >= 4) scored.push({score, e});
   }
   scored.sort((a, b) => b.score - a.score);
-  const hits = scored.slice(0, topN).map(({e}) => ({title: e.title, topic: e.topic, subTopic: e.subTopic, content: e.content.slice(0, 600)}));
+  const hits = scored.slice(0, topN).map(({e}) => ({
+    title: e.title, topic: e.topic, subTopic: e.subTopic, content: e.content.slice(0, 600),
+    ...(e.metadata ? {metadata: e.metadata} : {}),
+  }));
   const level = !hits.length ? 'none'
     : hits.some(h => uniqueNames.some(n => hit(h.title, n))) ? 'disease'
     : 'related';

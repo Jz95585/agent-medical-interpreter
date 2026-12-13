@@ -1,0 +1,157 @@
+{
+  "高血压": {
+    "source": "MSD Manual Professional Edition",
+    "url": "https://www.msdmanuals.com/professional/cardiovascular-disorders/hypertension/hypertension",
+    "retrieved": "2026-12-13",
+    "title_en": "Hypertension",
+    "authors": [
+      "Matthew R. Weir"
+    ],
+    "reviewers": [
+      "Jonathan G. Howlett"
+    ],
+    "published": "2025-02-05",
+    "modified": "2026-02-12"
+  },
+  "流感": {
+    "source": "MSD Manual Professional Edition",
+    "url": "https://www.msdmanuals.com/professional/infectious-diseases/respiratory-viruses/influenza",
+    "retrieved": "2026-12-13",
+    "title_en": "Influenza",
+    "authors": [
+      "Sophie Katz"
+    ],
+    "reviewers": [
+      "Brenda L. Tesini"
+    ],
+    "published": "2026-07-14",
+    "modified": "2026-08-04"
+  },
+  "哮喘": {
+    "source": "MSD Manual Professional Edition",
+    "url": "https://www.msdmanuals.com/professional/pulmonary-disorders/asthma-and-related-disorders/asthma",
+    "retrieved": "2026-12-13",
+    "title_en": "Asthma",
+    "authors": [
+      "Victor E. Ortega",
+      "Sergio E. Chiarella"
+    ],
+    "reviewers": [
+      "M. Patricia Rivera"
+    ],
+    "published": "2025-12-02",
+    "modified": "2026-05-07"
+  },
+  "膀胱癌": {
+    "source": "MSD Manual Professional Edition",
+    "url": "https://www.msdmanuals.com/professional/genitourinary-disorders/genitourinary-cancer/bladder-cancer",
+    "retrieved": "2026-12-13",
+    "title_en": "Bladder Cancer",
+    "authors": [
+      "Thenappan Chandrasekar"
+    ],
+    "reviewers": [
+      "Leonard G. Gomella"
+    ],
+    "published": "2025-02-04",
+    "modified": "2026-02-12"
+  },
+  "骨关节炎（OA）": {
+    "source": "MSD Manual Professional Edition",
+    "url": "https://www.msdmanuals.com/professional/musculoskeletal-and-connective-tissue-disorders/joint-disorders/osteoarthritis-oa",
+    "retrieved": "2026-12-13",
+    "title_en": "Osteoarthritis (OA)",
+    "authors": [
+      "Kinanah Yaseen"
+    ],
+    "reviewers": [
+      "Brian F. Mandell"
+    ],
+    "published": "2026-05-07",
+    "modified": "2026-05-14"
+  },
+  "糖尿病（DM）": {
+    "source": "MSD Manual Professional Edition",
+    "url": "https://www.msdmanuals.com/professional/endocrine-and-metabolic-disorders/diabetes-mellitus-and-hypoglycemia/overview-of-diabetes-mellitus",
+    "retrieved": "2026-12-13",
+    "title_en": "Overview of Diabetes Mellitus",
+    "authors": [
+      "Erika F. Brutsaert"
+    ],
+    "reviewers": [
+      "Glenn D. Braunstein"
+    ],
+    "published": "2025-12-01",
+    "modified": "2026-04-09"
+  },
+  "偏头痛": {
+    "source": "MSD Manual Professional Edition",
+    "url": "https://www.msdmanuals.com/professional/neurologic-disorders/headache/migraine",
+    "retrieved": "2026-12-13",
+    "title_en": "Migraine",
+    "authors": [
+      "Stephen D. Silberstein"
+    ],
+    "reviewers": [
+      "Michael C. Levin"
+    ],
+    "published": "2025-02-04",
+    "modified": "2026-10-07"
+  },
+  "心房颤动": {
+    "source": "MSD Manual Professional Edition",
+    "url": "https://www.msdmanuals.com/professional/cardiovascular-disorders/arrhythmias-and-conduction-disorders/atrial-fibrillation",
+    "retrieved": "2026-12-13",
+    "title_en": "Atrial Fibrillation",
+    "authors": [
+      "L. Brent Mitchell"
+    ],
+    "reviewers": [
+      "Jonathan G. Howlett"
+    ],
+    "published": "2026-11-10",
+    "modified": "2026-11-12"
+  },
+  "心力衰竭": {
+    "source": "MSD Manual Professional Edition",
+    "url": "https://www.msdmanuals.com/professional/cardiovascular-disorders/heart-failure/overview-of-heart-failure",
+    "retrieved": "2026-12-13",
+    "title_en": "Overview of Heart Failure",
+    "authors": [
+      "Nowell M. Fine"
+    ],
+    "reviewers": [
+      "Jonathan G. Howlett"
+    ],
+    "published": "2025-10-01",
+    "modified": "2026-02-12"
+  },
+  "阑尾炎": {
+    "source": "MSD Manual Professional Edition",
+    "url": "https://www.msdmanuals.com/professional/gastrointestinal-disorders/acute-abdomen-and-surgical-gastroenterology/appendicitis",
+    "retrieved": "2026-12-13",
+    "title_en": "Appendicitis",
+    "authors": [
+      "Parswa Ansari"
+    ],
+    "reviewers": [
+      "Minhhuyen Nguyen"
+    ],
+    "published": "2024-07-02",
+    "modified": "2024-07-18"
+  },
+  "痛风": {
+    "source": "MSD Manual Professional Edition",
+    "url": "https://www.msdmanuals.com/professional/musculoskeletal-and-connective-tissue-disorders/crystal-induced-arthritides/gout",
+    "retrieved": "2026-12-13",
+    "title_en": "Gout",
+    "authors": [
+      "Sarah F. Keller"
+    ],
+    "reviewers": [
+      "Brian F. Mandell"
+    ],
+    "published": "2025-07-06",
+    "modified": "2026-10-08"
+  }
+}

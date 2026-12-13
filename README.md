@@ -157,6 +157,7 @@ npm test
 │   ├── scenarios.mjs           # 五种场景的配置状态机
 │   ├── rubric.mjs              # 量规加载 / 编辑 / 持久化
 │   ├── msd.mjs                 # MSD 手册检索与通俗版改写缓存
+│   ├── apa.mjs                 # APA 第 7 版引用格式化（参考文献 + 正文引用）
 │   ├── docx.mjs                # 零依赖手写 OOXML 生成 .docx
 │   ├── audio.mjs               # 硅基流动 TTS（CosyVoice2）/ ASR（SenseVoice）转发
 │   ├── pools.mjs               # 患者参数池（国家/语言/宗教/饮食/疾病/标准病人预设…）
@@ -171,6 +172,7 @@ npm test
 │   ├── msd-levels.test.mjs     # 知识库匹配级别
 │   ├── msd-prompt.test.mjs     # 不同级别的提示词注入
 │   ├── lang-check.test.mjs     # 中日韩与拉丁语系的方向校验
+│   ├── apa.test.mjs            # APA 引用格式化与元数据挂接
 │   ├── rerank.test.mjs         # 精排容错、去重与单候选跳过
 │   ├── patient-rerank.test.mjs # 相关条目不做精排
 │   ├── turn-length.test.mjs    # 中英文话轮长度判定
@@ -194,6 +196,7 @@ npm test
 │
 └── data/
     ├── msd_diseases_final_new.json   # MSD 手册语料（24 主题）
+    ├── msd-metadata.json             # 条目引用元数据（作者/审稿人/日期/链接）
     └── rubric.json                   # 当前量规存档（运行时会被前端改写）
 ```
 
@@ -481,6 +484,31 @@ npm run coverage -- --strict  # 有缺口时退出码 1，可用于上线前检�
 
 预约挂号场景不检索知识库（`msdSearch: false`）。
 
+### 引用元数据与 APA 参考文献
+
+`data/msd-metadata.json` 保存条目的引用元数据：英文标题、作者、审稿人、发布日期、最后更新日期、原始链接与检索日期。由 `scripts/msd-metadata.py` 抓取 MSD 英文页面生成：
+
+```bash
+python3 scripts/msd-metadata.py                      # 抓取全部映射条目
+python3 scripts/msd-metadata.py --only "高血压"       # 只刷新单条，自动合并
+```
+
+脚本只处理 `TITLE_MAP` 中逐条人工核验过的「中文标题 → MSD 英文路径」，不做模糊匹配，避免把「高血压性视网膜病变」错配到高血压条目。当前覆盖 11 个常见疾病：高血压、流感、哮喘、膀胱癌、骨关节炎（OA）、糖尿病（DM）、偏头痛、心房颤动、心力衰竭、阑尾炎、痛风。
+
+导出剧本时，带元数据的检索条目在文末生成「六、参考文献（APA 第 7 版）」，格式为：
+
+```
+Weir, M. R. (2026, February 12). Hypertension. MSD Manual Professional Edition.
+Retrieved December 13, 2026, from https://www.msdmanuals.com/professional/...
+```
+
+- 年份取最后更新日期，缺更新日期时回退发布日期
+- 作者按 APA 转换为「姓, 名缩写」，两位用 `&` 连接，正文引用三位以上用 `et al.`
+- MSD 页面没有 DOI，条目按 APA 网页格式标注，并附「审阅人 / 最后更新 / 无 DOI」说明行
+- 未维护元数据的条目只在「五、剧本讲解」里列出检索片段，不生成引用，避免编造作者与年份
+
+新增疾病引用：先在浏览器确认 `https://www.msdmanuals.com/professional/<path>` 返回 200，再加入 `scripts/msd-metadata.py` 的 `TITLE_MAP`，重新运行脚本即可；`src/msd.mjs` 按精确标题自动挂接，无需改代码。
+
 ---
 
 ## HTTP API
@@ -742,7 +770,7 @@ npm run model-compare -- --models=deepseek/deepseek-v4.1-flash,meta-llama/llama-
 - 语音只覆盖中/英/日/韩，法语与西班牙语走浏览器合成；ASR 对中文专名识别不稳定
 - 多模态知识库：扫描版 PDF 只能整页截取图片，局部插图需有文本层的 PDF 或图像分割模型
 - 负样本库与双库召回：未开始，需国翻侧提供错误原则条目
-- APA 引用：MSD 条目缺少作者、年份、DOI、原始链接等元数据
+- APA 引用：已覆盖 11 个常见疾病，其余条目的引用元数据需逐条核验英文路径后加入 `scripts/msd-metadata.py` 的 `TITLE_MAP`
 - 医学术语白名单：需 ICD-10、药物词典与专业术语库扩充
 
 ---
