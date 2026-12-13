@@ -124,3 +124,15 @@ test('模式3 reception 路径：先收到前台引荐词', async t => {
   assert.ok(data.intakeTask.includes('自我介绍') && data.intakeTask.includes('核对患者姓名与出生日期'), '诊前接入任务应包含自我介绍与核身要求，避免评判员误判增译');
   assert.ok(data.intakeHint.includes('翻译给患者'));
 });
+
+test('前端译员气泡标签按 round 区分诊前沟通与正式问诊译给患者', () => {
+  const appJs = fs.readFileSync(path.join(root, 'public', 'app.js'), 'utf8');
+  const m = appJs.match(/function interpBubbleLabel\(round, dir, lang\)\s*\{[\s\S]*?\n\}/);
+  assert.ok(m, 'public/app.js 应定义 interpBubbleLabel');
+  const fn = new Function('roleLabel', `${m[0]}; return interpBubbleLabel;`)(() => '医生');
+  assert.equal(fn(0, 'to_patient', '英文'), '诊前沟通（英文）');
+  assert.equal(fn(1, 'to_patient', '英文'), '译给患者（英文）');
+  assert.equal(fn(1, 'to_doctor', '中文'), '译给医生（中文）');
+  assert.ok(appJs.includes('interpBubbleLabel(ev.round, ev.dir, ev.lang)'), '模式1 气泡应使用 interpBubbleLabel');
+  assert.ok(appJs.includes('interpBubbleLabel(state.pending?.round, state.pendingTarget, targetLang)'), '模式3 气泡应使用 interpBubbleLabel');
+});

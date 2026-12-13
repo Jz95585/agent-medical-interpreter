@@ -810,6 +810,10 @@ function dirLabel(dir) {
   const short = rl === '前台护士' ? '前台' : rl;
   return dir === 'to_patient' ? `${short}→患` : `患→${short}`;
 }
+function interpBubbleLabel(round, dir, lang) {
+  if (!round) return `诊前沟通（${lang}）`;
+  return dir === 'to_patient' ? `译给患者（${lang}）` : `译给${roleLabel()}（${lang}）`;
+}
 
 // ─── 模式1：自动演练（SSE）───
 async function startAuto() {
@@ -876,7 +880,7 @@ function handleAutoEvent(ev) {
       if (ev.speaker === 'doctor') bubble('#doctorCol', `${roleLabel()} · ${rnd}`, ev.text, '', ev.lang);
       else if (ev.speaker === 'patient') bubble('#patientCol', `患者 · ${rnd}`, ev.text, '', ev.lang);
       else if (ev.speaker === 'receptionist') bubble('#doctorCol', '前台 · 诊前沟通', ev.text, '', ev.lang, '', 'receptionist');
-      else bubble('#interpCol', ev.dir === 'to_patient' ? `诊前沟通（${ev.lang}）` : `译给${roleLabel()}（${ev.lang}）`, ev.text, '', ev.lang, ev.dir);
+      else bubble('#interpCol', interpBubbleLabel(ev.round, ev.dir, ev.lang), ev.text, '', ev.lang, ev.dir);
       break;
     }
     case 'score': addScoreCard(ev.score, `${ev.round ? '第' + ev.round + '轮' : '诊前沟通'} · ${dirLabel(ev.for)}`, lastMsg('.msg.interpreter')); break;
@@ -936,7 +940,7 @@ async function startDrill() {
   $('#refBox').hidden = true; // 新会话清空旧参考建议，避免不同步
   $('#inputBox').hidden = false;
   $('#translationInput').value = '';
-  setStatus(`患者：${data.patientInfo.name}（${data.patientInfo.age}岁 · ${data.patientInfo.country}）· 诊前接入：请先完成开场（${data.intake.path === 'reception' ? '前台引荐' : '译员迎候'}路径）`);
+  setStatus(`患者：${data.patientInfo.name}（${data.patientInfo.age}岁 · ${data.patientInfo.country}）· 诊前沟通：请先完成开场（${data.intake.path === 'reception' ? '前台引荐' : '译员迎候'}路径）`);
 }
 
 async function submitTranslation() {
@@ -944,9 +948,10 @@ async function submitTranslation() {
   if (!text || !state.sessionId || state.running) return;
   state.running = true;
   $('#submitBtn').disabled = true;
-  const dirText = state.pendingTarget === 'to_patient'
-    ? `译给患者（${state.drillLangs.patientLanguage}）`
-    : `译给${roleLabel()}（${state.drillLangs.doctorLanguage}）`;
+  const targetLang = state.pendingTarget === 'to_patient'
+    ? state.drillLangs.patientLanguage
+    : state.drillLangs.doctorLanguage;
+  const dirText = interpBubbleLabel(state.pending?.round, state.pendingTarget, targetLang);
   bubble('#interpCol', '我的译文 · ' + dirText, text, 'scored', '', state.pendingTarget);
 
   try {
