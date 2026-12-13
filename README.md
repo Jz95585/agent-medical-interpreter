@@ -697,6 +697,23 @@ npm run model-compare -- --models=deepseek/deepseek-v4.1-flash,meta-llama/llama-
   - `terms`：症状、检查等相关词，只用于召回，不会提升匹配级别
 - 补完语料后运行 `npm run coverage` 确认缺口是否补齐
 
+### PDF 多模态知识库提取
+
+`scripts/pdf-to-kb.py` 把 PDF 教材转换为结构化知识库 JSON：
+
+```bash
+/tmp/ocr-venv312/bin/python scripts/pdf-to-kb.py input.pdf output_dir
+```
+
+- 有文本层的 PDF：直接提取文本与内嵌图片
+- 扫描版 PDF：导出页面图片，用 PaddleOCR 识别中英文
+- 按主题组织条目：疾病、症状、检查、药物、治疗、诊断
+- 输出：`knowledge.json`（按页）、`knowledge-by-topic.json`（按主题）、`images/`
+
+**局限**：扫描版 PDF 只能整页截取图片，无法自动分离局部医学插图；需有文本层的 PDF 或图像分割模型才能提取局部插图。图片知识库暂缓接入医生 agent。
+
+依赖：`pymupdf`、`paddleocr`（需 Python 3.12 环境）。
+
 ---
 
 ## 已知限制与待办
@@ -723,6 +740,10 @@ npm run model-compare -- --models=deepseek/deepseek-v4.1-flash,meta-llama/llama-
 - 通俗版改写缓存按标题缓存，医学内容更新后需手动删缓存
 - 评分仍有高位聚集：校准后 5 分占比约 66%，4 分与 5 分的边界还需结合真实语料继续调整
 - 语音只覆盖中/英/日/韩，法语与西班牙语走浏览器合成；ASR 对中文专名识别不稳定
+- 多模态知识库：扫描版 PDF 只能整页截取图片，局部插图需有文本层的 PDF 或图像分割模型
+- 负样本库与双库召回：未开始，需国翻侧提供错误原则条目
+- APA 引用：MSD 条目缺少作者、年份、DOI、原始链接等元数据
+- 医学术语白名单：需 ICD-10、药物词典与专业术语库扩充
 
 ---
 
