@@ -1226,7 +1226,9 @@ async function tutorAnswer(env, {question, transcript, target, refs, doctorLangu
   const refsBlock = (refs || []).map((r, i) => {
     const label = r.kind === 'ethics'
       ? `职业伦理规范·《${r.title}》（${r.source || ''}）`
-      : `${r.topic}·${r.subTopic}·《${r.title}》`;
+      : r.kind === 'book'
+        ? `权威教材·${r.topic}·${r.subTopic}·《${r.title}》（${r.source || ''}）`
+        : `${r.topic}·${r.subTopic}·《${r.title}》`;
     return `[${i + 1}] ${label}\n${r.content}`;
   }).join('\n---\n');
 
@@ -1242,7 +1244,7 @@ async function tutorAnswer(env, {question, transcript, target, refs, doctorLangu
 演练对话记录（医生语言${doctorLanguage}，患者语言${patientLanguage}，疾病主题：${disease || '未提供'}）：
 ${dialogue}
 
-检索到的资料（MSD 诊疗手册·专业版 / 医疗口译职业伦理规范库）：
+检索到的资料（MSD 诊疗手册·专业版 / 人卫核心教材 / 医疗口译职业伦理规范库）：
 ${refsBlock || '（本次未检索到相关条目）'}`},
   ], {max: 1000, temperature: 0.4, tag: 'tutor', signal});
   return String(r.message || '').trim();

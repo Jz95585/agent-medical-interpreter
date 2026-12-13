@@ -2,7 +2,7 @@
 // 结构参考 docs/1. 医学英语情景演练剧本-流感（分析案例）.docx：
 // 标题 → 演练设定（含患者小传）→ 剧本正文（说话人：台词）→ 口译评估记录 → 演练报告 → 剧本讲解
 import {getScenario} from './scenarios.mjs';
-import {apaReference, apaMetaNote, sortReferences} from './apa.mjs';
+import {apaReference, apaReferenceParts, apaInText, apaMetaNote, sortReferences, dedupeReferences} from './apa.mjs';
 
 // ─── CRC32 ───
 const CRC_TABLE = (() => {
@@ -82,14 +82,31 @@ function zipStore(files) {
 // ─── OOXML 段落 ───
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-function run(text, {bold = false, size = 22, color = ''} = {}) {
-  const rPr = `<w:rPr><w:rFonts w:ascii="Times New Roman" w:eastAsia="宋体" w:hint="eastAsia"/>${bold ? '<w:b/>' : ''}<w:sz w:val="${size}"/><w:szCs w:val="${size}"/>${color ? `<w:color w:val="${color}"/>` : ''}</w:rPr>`;
+function run(text, {bold = false, size = 22, color = '', underline = false} = {}) {
+  const rPr = `<w:rPr><w:rFonts w:ascii="Times New Roman" w:eastAsia="宋体" w:hint="eastAsia"/>${bold ? '<w:b/>' : ''}<w:sz w:val="${size}"/><w:szCs w:val="${size}"/>${color ? `<w:color w:val="${color}"/>` : ''}${underline ? '<w:u w:val="single"/>' : ''}</w:rPr>`;
   return `<w:r>${rPr}<w:t xml:space="preserve">${esc(text)}</w:t></w:r>`;
 }
 
-function para(runsOrText, {before = 0, after = 120} = {}) {
-  const runs = Array.isArray(runsOrText) ? runsOrText.map(r => run(r.text, r)).join('') : run(runsOrText);
-  return `<w:p><w:pPr><w:spacing w:before="${before}" w:after="${after}" w:line="312" w:lineRule="auto"/></w:pPr>${runs}</w:p>`;
+function makeParagraphBuilder(hyperlinks) {
+  const linkId = (url) => {
+    const clean = String(url || '').trim();
+    const existing = hyperlinks.find(h => h.url === clean);
+    if (existing) return existing.id;
+    const id = `rId${hyperlinks.length + 1}`;
+    hyperlinks.push({id, url: clean});
+    return id;
+  };
+  return function para(runsOrText, {before = 0, after = 120} = {}) {
+    const renderRun = (r) => {
+      if (r.url && /^https?:\/\/\S+$/i.test(String(r.url).trim())) {
+        const rid = linkId(r.url);
+        return `<w:hyperlink r:id="${rid}" w:history="1">${run(r.text ?? r.url, {size: r.size || 22, bold: !!r.bold, color: r.color || '0563C1', underline: true})}</w:hyperlink>`;
+      }
+      return run(r.text, r);
+    };
+    const runs = Array.isArray(runsOrText) ? runsOrText.map(renderRun).join('') : run(runsOrText);
+    return `<w:p><w:pPr><w:spacing w:before="${before}" w:after="${after}" w:line="312" w:lineRule="auto"/></w:pPr>${runs}</w:p>`;
+  };
 }
 
 // ─── 剧本组装 ───
@@ -104,6 +121,8 @@ function buildScriptDocx(record) {
   const dims = (record.report && record.report.perDim) || [];
 
   const ps = [];
+  const hyperlinks = [];
+  const para = makeParagraphBuilder(hyperlinks);
 
   // 标题
   ps.push(para([{text: '医疗口译情景演练剧本', bold: true, size: 36}], {after: 60}));
@@ -243,7 +262,9 @@ function buildScriptDocx(record) {
     ? teaching.scenarioPatterns.map(p => ({title: p.title || '', expr: p.expr || p.foreign || p.en || '', zh: p.zh || ''}))
     : (isEnglishSession ? scenarioCfg.keyPoints.map(kp => ({title: kp.title, expr: kp.en, zh: kp.zh})) : []);
   const hasTeaching = teaching.medicalKnowledge || teaching.workflow || (teaching.terminology || []).length || (teaching.languagePoints || []).length || scenarioPatterns.length;
-  if (hasTeaching || (record.msdRefs || []).length) {
+  const textbookRefs = Array.isArray(record.textbookRefs) ? record.textbookRefs : [];
+  const ethicsRefs = Array.isArray(record.ethicsRefs) ? record.ethicsRefs : [];
+  if (hasTeaching || (record.msdRefs || []).length || textbookRefs.length || ethicsRefs.length) {
     ps.push(para([{text: '五、剧本讲解（医学知识 · 诊疗流程 · 术语 · 语言难点）', bold: true, size: 28}], {before: 200}));
 
     if (teaching.medicalKnowledge) {
@@ -253,7 +274,36 @@ function buildScriptDocx(record) {
     if ((record.msdRefs || []).length) {
       ps.push(para([{text: '诊疗手册（专业版）参考条目：', bold: true, size: 21}], {after: 40}));
       for (const ref of record.msdRefs) {
-        ps.push(para([{text: `《${ref.title}》（${ref.topic} · ${ref.subTopic}）：`, bold: true, size: 20}, {text: ref.content.slice(0, 200), size: 20}], {after: 40}));
+        const cite = ref.metadata ? ` ${apaInText(ref)}` : '';
+        const runs = [
+          {text: `《${ref.title}》（${ref.topic} · ${ref.subTopic}）${cite}：`, bold: true, size: 20},
+          {text: (ref.content || '').slice(0, 200), size: 20},
+        ];
+        if (ref.metadata?.url) {
+          runs.push({text: '  原文链接：', size: 19, color: '595959'});
+          runs.push({text: ref.metadata.url, url: ref.metadata.url, size: 19});
+        }
+        ps.push(para(runs, {after: 40}));
+      }
+    }
+    if (textbookRefs.length) {
+      ps.push(para([{text: '权威临床教材参考条目（人卫规划教材）：', bold: true, size: 21}], {before: 40, after: 40}));
+      for (const ref of textbookRefs) {
+        const cite = ref.metadata ? ` ${apaInText(ref)}` : '';
+        ps.push(para([
+          {text: `${ref.topic || `《${ref.bookTitle || ''}》`} · ${ref.title}${ref.pageRange ? `（第 ${ref.pageRange} 页）` : ''}${cite}：`, bold: true, size: 20},
+          {text: (ref.content || '').slice(0, 220), size: 20},
+        ], {after: 40}));
+      }
+    }
+    if (ethicsRefs.length) {
+      ps.push(para([{text: '职业医疗口译伦理依据：', bold: true, size: 21}], {before: 40, after: 40}));
+      for (const ref of ethicsRefs) {
+        const cite = ref.metadata ? ` ${apaInText(ref)}` : '';
+        ps.push(para([
+          {text: `${ref.title}${cite}：`, bold: true, size: 20},
+          {text: (ref.summary || ref.content || '').slice(0, 200), size: 20},
+        ], {after: 30}));
       }
     }
     if (record.consumerPlain) {
@@ -292,19 +342,30 @@ function buildScriptDocx(record) {
     }
   }
 
-  // 六、参考文献（APA 7th）：仅收录已抓取到作者/日期/链接元数据的条目
-  const citedRefs = sortReferences((record.msdRefs || []).filter(r => r.metadata));
+  // 六、参考文献（APA 第 7 版）：汇总 MSD 网页条目、人卫核心教材、职业口译伦理标准及扩展来源；网页条目生成真实可点击超链接
+  const allRawRefs = [
+    ...(record.msdRefs || []),
+    ...textbookRefs,
+    ...ethicsRefs,
+    ...(record.extraRefs || []),
+  ].filter(r => r && r.metadata);
+  const citedRefs = sortReferences(dedupeReferences(allRawRefs));
   if (citedRefs.length) {
     ps.push(para([{text: '六、参考文献（APA 第 7 版）', bold: true, size: 28}], {before: 200}));
     citedRefs.forEach((ref, i) => {
-      ps.push(para([{text: `[${i + 1}] ${apaReference(ref)}`, size: 21}], {before: 60, after: 20}));
-      ps.push(para([{text: apaMetaNote(ref), size: 18, color: '808080'}], {after: 20}));
+      const parts = apaReferenceParts(ref);
+      const runs = [{text: `[${i + 1}] ${parts.prefix}`, size: 21}];
+      if (parts.url) runs.push({text: parts.url, url: parts.url, size: 21});
+      if (parts.suffix) runs.push({text: parts.suffix, size: 21});
+      ps.push(para(runs, {before: 60, after: 20}));
+      const note = apaMetaNote(ref);
+      if (note) ps.push(para([{text: note, size: 18, color: '808080'}], {after: 20}));
     });
-    ps.push(para([{text: '说明：MSD 手册条目为持续更新的网络参考条目，无 DOI；按 APA 第 7 版网页格式标注作者、更新日期、站点与原始链接，并注明检索日期。', size: 18, color: '808080'}], {before: 60}));
+    ps.push(para([{text: '说明：参考文献遵循 APA 第 7 版格式规范自动生成；网页与在线标准资料附有可点击跳转的真实原始链接，教材类文献标明版次、页码及出版信息。', size: 18, color: '808080'}], {before: 60}));
   }
 
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${ps.join('')}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>`;
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>${ps.join('')}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>`;
 
   const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`;
@@ -312,12 +373,17 @@ function buildScriptDocx(record) {
   const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
 
-  const buf = zipStore([
+  const zipFiles = [
     {name: '[Content_Types].xml', data: Buffer.from(contentTypes, 'utf8')},
     {name: '_rels/.rels', data: Buffer.from(rels, 'utf8')},
     {name: 'word/document.xml', data: Buffer.from(documentXml, 'utf8')},
-  ]);
-  return buf;
+  ];
+  if (hyperlinks.length) {
+    const docRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${hyperlinks.map(h => `<Relationship Id="${h.id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${esc(h.url)}" TargetMode="External"/>`).join('')}</Relationships>`;
+    zipFiles.push({name: 'word/_rels/document.xml.rels', data: Buffer.from(docRels, 'utf8')});
+  }
+  return zipStore(zipFiles);
 }
 
 function personaLabelOf(id) {

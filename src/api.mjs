@@ -9,7 +9,8 @@ import {createTracker} from './turn-state.mjs';
 import {buildPreVisitBrief, assessPatientRisk} from './copilot.mjs';
 import {matchTerms, correctMedicalText, getHotwords, glossarySize, glossaryStats} from './glossary.mjs';
 import * as msd from './msd.mjs';
-import {searchEthics, listEthics} from './ethics.mjs';
+import {searchEthics, listEthics, ethicsSources} from './ethics.mjs';
+import {searchTextbooks, textbookStats} from './textbook-kb.mjs';
 import {recordLessons, lessonsPromptBlock} from './lessons.mjs';
 import {listScripts, getScript, favoriteScript, drawScript} from './script-library.mjs';
 import {DOCTOR_STYLES, DOCTOR_TAGS, SP_PRESETS} from './personas.mjs';
@@ -115,8 +116,44 @@ function sanitizeCustomPrompts(input) {
   return Object.keys(out).length ? out : null;
 }
 
+function buildSessionEthicsRefs(state) {
+  if (state.settings?.noInterpreter || state.settings?.mode === 'm2') return [];
+  const srcs = ethicsSources();
+  const refs = [
+    {
+      id: 'imia_code_2006',
+      title: '国际医疗口译协会职业伦理守则（保密、准确与角色边界）',
+      summary: '规定医疗口译员须严格保密、忠实完整传译、不介入个人医疗建议并保持职业中立。',
+      metadata: {...srcs.imia_code_2006, clause: 'Tenets 1, 2, 5', page: '1'},
+    },
+    {
+      id: 'iso_21998_2020',
+      title: '医疗口译服务国际标准（不伤害、诊前介绍与准确传译）',
+      summary: '明确医疗口译员须恪守不伤害原则、做好诊前角色说明并准确完整传递全部沟通信息。',
+      metadata: {...srcs.iso_21998_2020, clause: '9.2(c)(g)(j)', page: '10'},
+    },
+  ];
+  if (state.settings?.interpreterType === 'dual') {
+    refs.push({
+      id: 'ncihc_sop_2005',
+      title: '双角色医护口译员实践标准（NCIHC Standard 18）',
+      summary: '兼任口译的医护人员在履行口译职能期间须完整遵守全部口译伦理标准，不在患者面前私下交流而不转译。',
+      metadata: {...srcs.ncihc_sop_2005, clause: 'Standard 18', page: '8'},
+    });
+  }
+  return refs;
+}
+
 // 落盘与 docx 导出共用同一份记录结构，避免两处字段不一致（如 interpreter 漏写）
 function recordOf(state, extra = {}) {
+  const disease = state.patientInfo?.disease_info?.disease_type || state.settings?.params?.disease || '';
+  const dept = state.doctor?.specialization || '';
+  const textbookRefs = Array.isArray(state.textbookRefs)
+    ? state.textbookRefs
+    : (disease ? searchTextbooks(disease, {dept, topN: 2}) : []);
+  const ethicsRefs = Array.isArray(state.ethicsRefs)
+    ? state.ethicsRefs
+    : buildSessionEthicsRefs(state);
   return {
     settings: state.settings,
     patientInfo: state.patientInfo,
@@ -128,6 +165,8 @@ function recordOf(state, extra = {}) {
     hintUsed: state.hintUsed || 0,
     msdRefs: state.msdRefs || [],
     msdLevel: state.msdLevel || null,
+    textbookRefs,
+    ethicsRefs,
     consumerPlain: state.consumerPlain || '',
     teaching: state.teaching || null,
     sqlQueries: state.sqlQueries,
@@ -205,8 +244,14 @@ async function askTutor(env, body) {
   } : null;
   const disease = String(body.disease || '').slice(0, 60);
 
-  // 检索：MSD 诊疗手册（专业版） + 职业口译伦理规范库（按问题/针对句同步检索，宁缺毋滥）
-  const {hits: msdHits} = msd.search([question, target?.text, disease].filter(Boolean).join(' '), 3);
+  // 检索：MSD 诊疗手册（专业版） + 人卫核心临床教材 + 职业口译伦理规范库（按问题/针对句同步检索，宁缺毋滥）
+  const queryJoined = [question, target?.text, disease].filter(Boolean).join(' ');
+  const {hits: msdHits} = msd.search(queryJoined, 3);
+  const bookHits = searchTextbooks(queryJoined, {topN: 2}).map(b => ({
+    ...b,
+    kind: 'book',
+    source: `${b.topic}（${b.metadata?.edition || ''}，${b.metadata?.publisher || '人民卫生出版社'}，第 ${b.pageRange} 页）`,
+  }));
   const ethicsHits = searchEthics([question, target?.text, target?.translated].filter(Boolean).join(' '), 3)
     .map(e => ({
       kind: 'ethics',
@@ -220,6 +265,7 @@ async function askTutor(env, body) {
     }));
   const allRefs = [
     ...msdHits.map(h => ({...h, kind: 'msd', source: 'MSD 诊疗手册（专业版）'})),
+    ...bookHits,
     ...ethicsHits,
   ];
   const answer = await tutorAnswer(env, {
@@ -241,6 +287,7 @@ async function askTutor(env, body) {
         subTopic: r.subTopic,
         source: r.source,
         ...(r.kind === 'ethics' ? {kind: 'ethics', id: r.id} : {}),
+        ...(r.kind === 'book' ? {kind: 'book', id: r.id, metadata: r.metadata} : {}),
       };
     });
   return {answer, sources};
@@ -1041,6 +1088,15 @@ async function route(request, env) {
     const q = (url.searchParams.get('q') || '').trim();
     const limit = Math.max(1, Math.min(20, Number(url.searchParams.get('limit')) || 5));
     const items = q ? searchEthics(q, limit) : listEthics();
+    return json({query: q, count: items.length, items});
+  }
+
+  if (routeName === 'GET /api/kb/textbooks') {
+    const q = (url.searchParams.get('q') || '').trim();
+    const dept = (url.searchParams.get('dept') || '').trim();
+    const limit = Math.max(1, Math.min(10, Number(url.searchParams.get('limit')) || 3));
+    if (!q) return json(textbookStats());
+    const items = searchTextbooks(q, {dept, topN: limit});
     return json({query: q, count: items.length, items});
   }
 
