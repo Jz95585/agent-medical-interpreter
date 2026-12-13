@@ -9,6 +9,7 @@ import {createTracker} from './turn-state.mjs';
 import {buildPreVisitBrief, assessPatientRisk} from './copilot.mjs';
 import {matchTerms, correctMedicalText, getHotwords, glossarySize, glossaryStats} from './glossary.mjs';
 import * as msd from './msd.mjs';
+import {searchEthics, listEthics} from './ethics.mjs';
 import {recordLessons, lessonsPromptBlock} from './lessons.mjs';
 import {listScripts, getScript, favoriteScript, drawScript} from './script-library.mjs';
 import {DOCTOR_STYLES, DOCTOR_TAGS, SP_PRESETS} from './personas.mjs';
@@ -204,10 +205,25 @@ async function askTutor(env, body) {
   } : null;
   const disease = String(body.disease || '').slice(0, 60);
 
-  // 检索：问题 + 针对句 + 疾病主题一起作为查询词，宁缺毋滥
-  const {hits} = msd.search([question, target?.text, disease].filter(Boolean).join(' '), 3);
+  // 检索：MSD 诊疗手册（专业版） + 职业口译伦理规范库（按问题/针对句同步检索，宁缺毋滥）
+  const {hits: msdHits} = msd.search([question, target?.text, disease].filter(Boolean).join(' '), 3);
+  const ethicsHits = searchEthics([question, target?.text, target?.translated].filter(Boolean).join(' '), 3)
+    .map(e => ({
+      kind: 'ethics',
+      id: e.id,
+      title: e.title,
+      topic: '职业口译伦理规范',
+      subTopic: e.enTitle,
+      content: e.content,
+      source: e.citationText,
+      citations: e.citations,
+    }));
+  const allRefs = [
+    ...msdHits.map(h => ({...h, kind: 'msd', source: 'MSD 诊疗手册（专业版）'})),
+    ...ethicsHits,
+  ];
   const answer = await tutorAnswer(env, {
-    question, transcript, target, refs: hits,
+    question, transcript, target, refs: allRefs,
     doctorLanguage: String(body.doctorLanguage || '').slice(0, 20) || '中文',
     patientLanguage: String(body.patientLanguage || '').slice(0, 20) || '',
     disease,
@@ -215,8 +231,18 @@ async function askTutor(env, body) {
   // 只把回答中实际引用（[n] 标记）的条目作为来源返回——未引用不标注，杜绝编造版本号
   const cited = [...new Set([...answer.matchAll(/\[(\d+)\]/g)].map(m => Number(m[1])))];
   const sources = cited
-    .filter(i => i >= 1 && i <= hits.length)
-    .map(i => ({n: i, title: hits[i - 1].title, topic: hits[i - 1].topic, subTopic: hits[i - 1].subTopic, source: 'MSD 诊疗手册（专业版）'}));
+    .filter(i => i >= 1 && i <= allRefs.length)
+    .map(i => {
+      const r = allRefs[i - 1];
+      return {
+        n: i,
+        title: r.title,
+        topic: r.topic,
+        subTopic: r.subTopic,
+        source: r.source,
+        ...(r.kind === 'ethics' ? {kind: 'ethics', id: r.id} : {}),
+      };
+    });
   return {answer, sources};
 }
 
@@ -1009,6 +1035,13 @@ async function route(request, env) {
   if (routeName === 'GET /api/copilot/hotwords') {
     const dept = url.searchParams.get('dept') || '';
     return json({dept, hotwords: getHotwords(dept), glossarySize: glossarySize(), stats: glossaryStats()});
+  }
+
+  if (routeName === 'GET /api/ethics') {
+    const q = (url.searchParams.get('q') || '').trim();
+    const limit = Math.max(1, Math.min(20, Number(url.searchParams.get('limit')) || 5));
+    const items = q ? searchEthics(q, limit) : listEthics();
+    return json({query: q, count: items.length, items});
   }
 
   if (routeName === 'POST /api/copilot/asr') {

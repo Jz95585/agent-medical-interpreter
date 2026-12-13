@@ -9,6 +9,7 @@ import * as msd from './msd.mjs';
 import {COUNTRIES, findCountry, PERSONALITIES, LITERACIES, RELIGIONS, DIETS, TABOOS} from './pools.mjs';
 import {doctorStylePrompt, patientPersonalityPrompt, religionProfilePrompt, dietProfilePrompt, tabooProfilePrompt} from './personas.mjs';
 import {normalizeLang, isSameLang, langMismatch, bigramOverlap, checkTranslationL1, verifyTranslationQA} from './turn-state.mjs';
+import {ethicsSystemBlock} from './ethics.mjs';
 
 // ─── 终止判断（修复版：正文 + 结尾 TERMINATE 均识别）───
 function isTerminate(text) {
@@ -595,7 +596,7 @@ function interpreterSystem(state) {
 角色边界硬性要求：你的身份永远是口译员，不是医生。当一方提出问题而另一方尚未回答时，你只翻译问题本身，然后等待对方的话轮——严禁代替医生回答问题，即使你完全知道答案。译文中不得出现原话不存在的诊断结论、用药指导、治疗方案、病情判断或任何医疗建议（如擅自补充"可以服用""建议检查""不用担心，这是正常的"）。原话说什么就译什么，医疗判断只能由医生本人做出。
 你永远不应该回答患者或医生的问题，只需翻译双方的对话内容。
 不要添加任何其余内容（如注意、分析、语气描述、话语发出者等）。
-你不能结束对话，所以请你不要在输出中包含'TERMINATE'字样。${state.lessonsBlock || ''}`;
+你不能结束对话，所以请你不要在输出中包含'TERMINATE'字样。${ethicsSystemBlock(state.settings?.interpreterType)}${state.lessonsBlock || ''}`;
   return base + '\n' + p.personaNote.map(s => '· ' + s).join('\n');
 }
 
@@ -1222,7 +1223,12 @@ async function tutorAnswer(env, {question, transcript, target, refs, doctorLangu
   const targetBlock = target?.text
     ? `\n学生本次提问针对的是这一句：\n${name[target.role] || ''}：${target.text}${target.translated ? `\n对应译文：${target.translated}` : ''}\n`
     : '';
-  const refsBlock = (refs || []).map((r, i) => `[${i + 1}] ${r.topic}·${r.subTopic}·《${r.title}》\n${r.content}`).join('\n---\n');
+  const refsBlock = (refs || []).map((r, i) => {
+    const label = r.kind === 'ethics'
+      ? `职业伦理规范·《${r.title}》（${r.source || ''}）`
+      : `${r.topic}·${r.subTopic}·《${r.title}》`;
+    return `[${i + 1}] ${label}\n${r.content}`;
+  }).join('\n---\n');
 
   const r = await callModel(env, [
     {role: 'system', content: `你是医疗口译演练台的答疑助教，面向正在训练的学生。学生刚经历或旁观了一场医疗口译演练，就演练内容向你提问。
@@ -1236,7 +1242,7 @@ async function tutorAnswer(env, {question, transcript, target, refs, doctorLangu
 演练对话记录（医生语言${doctorLanguage}，患者语言${patientLanguage}，疾病主题：${disease || '未提供'}）：
 ${dialogue}
 
-检索到的资料（MSD 诊疗手册·专业版）：
+检索到的资料（MSD 诊疗手册·专业版 / 医疗口译职业伦理规范库）：
 ${refsBlock || '（本次未检索到相关条目）'}`},
   ], {max: 1000, temperature: 0.4, tag: 'tutor', signal});
   return String(r.message || '').trim();

@@ -1,0 +1,371 @@
+{
+  "version": "1.0",
+  "sources": {
+    "imia_code_2006": {
+      "type": "standard",
+      "authors": ["International Medical Interpreters Association"],
+      "year": 2006,
+      "title": "Code of Ethics for Medical Interpreters",
+      "publisher": "International Medical Interpreters Association (IMIA)",
+      "url": "https://www.imiaweb.org/code/"
+    },
+    "ncihc_code_2004": {
+      "type": "standard",
+      "authors": ["National Council on Interpreting in Health Care"],
+      "year": 2004,
+      "title": "A National Code of Ethics for Interpreters in Health Care",
+      "publisher": "National Council on Interpreting in Health Care (NCIHC)",
+      "url": "https://www.ncihc.org/ethics-and-standards-of-practice"
+    },
+    "ncihc_sop_2005": {
+      "type": "standard",
+      "authors": ["National Council on Interpreting in Health Care"],
+      "year": 2005,
+      "title": "National Standards of Practice for Interpreters in Health Care",
+      "publisher": "National Council on Interpreting in Health Care (NCIHC)",
+      "url": "https://www.ncihc.org/ethics-and-standards-of-practice"
+    },
+    "ncihc_advocacy_2021": {
+      "type": "guideline",
+      "authors": ["National Council on Interpreting in Health Care"],
+      "year": 2021,
+      "title": "Interpreter Advocacy in Healthcare: A Guide to Ethical Decision-Making",
+      "publisher": "National Council on Interpreting in Health Care (NCIHC)",
+      "url": "https://www.ncihc.org/"
+    },
+    "chia_2017": {
+      "type": "standard",
+      "authors": ["California Healthcare Interpreting Association"],
+      "year": 2017,
+      "title": "California Standards for Healthcare Interpreters: Ethical Principles, Protocols, and Guidance on Roles & Intervention",
+      "publisher": "California Healthcare Interpreting Association (CHIA)"
+    },
+    "iso_21998_2020": {
+      "type": "standard",
+      "authors": ["International Organization for Standardization"],
+      "year": 2020,
+      "standardNumber": "ISO 21998:2020",
+      "title": "Interpreting services — Healthcare interpreting — Requirements and recommendations",
+      "publisher": "ISO"
+    },
+    "ausit_health": {
+      "type": "guideline",
+      "authors": ["Australian Institute of Interpreters and Translators"],
+      "year": 2019,
+      "title": "Guide for Clinicians Working with Interpreters in Healthcare Settings",
+      "publisher": "AUSIT"
+    },
+    "nhs_2025": {
+      "type": "guideline",
+      "authors": ["NHS England"],
+      "year": 2025,
+      "title": "Improvement framework: Community language translation and interpreting services",
+      "publisher": "NHS England"
+    },
+    "cdc_empathy": {
+      "type": "guideline",
+      "authors": ["Centers for Disease Control and Prevention"],
+      "year": 2023,
+      "title": "How to Use Empathy in Health Communication",
+      "publisher": "U.S. Department of Health and Human Services, CDC"
+    },
+    "asco_2026": {
+      "type": "guideline",
+      "authors": ["Gilligan, T.", "Bohlke, K.", "Alpert, A. B."],
+      "year": 2026,
+      "title": "Patient-Clinician Communication: ASCO Guideline Update",
+      "publisher": "American Society of Clinical Oncology (ASCO)"
+    }
+  },
+  "principles": [
+    {
+      "id": "confidentiality",
+      "title": "保密与患者隐私保护",
+      "enTitle": "Confidentiality & Patient Privacy",
+      "dimension": "ethics",
+      "personaScope": "all",
+      "keywords": ["保密", "隐私", "泄露", "信息安全", "笔记销毁", "录音", "confidentiality", "privacy", "disclosure", "note-taking"],
+      "summary": "口译员对在执业过程中获知的所有患者身份、病情、检验与对话信息负有严格保密义务，仅限于诊疗团队内部依规流转，并安全保管或销毁口译笔记。",
+      "rules": [
+        "不得向诊疗团队之外的任何个人或第三方披露任务相关信息。",
+        "口译过程中如需记笔记，应向各方说明原因并在会后按信息安全规程销毁。",
+        "除法律强制报告义务（如危及生命、虐待等）外，绝不擅自对外泄露病情。"
+      ],
+      "citations": [
+        {"srcId": "imia_code_2006", "clause": "Tenet 1", "page": "1"},
+        {"srcId": "ncihc_code_2004", "clause": "Confidentiality", "page": "3"},
+        {"srcId": "ncihc_sop_2005", "clause": "Confidentiality", "page": "6"},
+        {"srcId": "iso_21998_2020", "clause": "9.2(h)(i)(k)", "page": "10"}
+      ]
+    },
+    {
+      "id": "accuracy_completeness",
+      "title": "准确完整与不增不漏",
+      "enTitle": "Accuracy and Completeness",
+      "dimension": "accuracy",
+      "personaScope": "all",
+      "keywords": ["准确", "完整", "增译", "漏译", "删减", "篡改", "语气", "语域", "accuracy", "completeness", "omission", "addition", "register"],
+      "summary": "口译员须忠实、完整地传达原话的内容、精神、情感与语域，不得擅自增删、润色美化或省略敏感/负面/重复信息。",
+      "rules": [
+        "完整转达说话人的全部信息，包括症状细节、剂量、不确定表达及负面或冒犯性措辞，不自行过滤。",
+        "保留原话语域与说话意图；如遇目标语无直接对应词，应采用准确释义并告知双方。",
+        "如发现自己译错或漏译，应立即透明更正。"
+      ],
+      "citations": [
+        {"srcId": "imia_code_2006", "clause": "Tenet 2", "page": "1"},
+        {"srcId": "ncihc_sop_2005", "clause": "Standards 1–5 (Accuracy)", "page": "5"},
+        {"srcId": "chia_2017", "clause": "Ethical Principle 5", "page": "32"},
+        {"srcId": "iso_21998_2020", "clause": "9.2(j)", "page": "10"}
+      ]
+    },
+    {
+      "id": "first_person_conduit",
+      "title": "第一人称直接口译与信息通道角色",
+      "enTitle": "First-Person Interpreting & Message Converter Role",
+      "dimension": "technique",
+      "personaScope": "all",
+      "keywords": ["第一人称", "第三人称", "她说", "医生说", "直接沟通", "通道", "人称", "first person", "message converter", "conduit"],
+      "summary": "默认以第一人称直接口译（Message Converter），促使医患直接建立交流关系；仅在译员本人需要澄清或干预时才短暂切换第三人称并标明身份。",
+      "rules": [
+        "常规翻译使用第一人称（「我头痛」而非「患者说她头痛」），不在句首添加「医生说/患者说」。",
+        "当口译员需要以本人身份发言（如请求重复、澄清术语或说明文化背景）时，须切换第三人称（「口译员请求澄清……」），并在完成后立即回到第一人称。"
+      ],
+      "citations": [
+        {"srcId": "chia_2017", "clause": "Protocol 2 & Role 1 (Message Converter)", "page": "36, 44"},
+        {"srcId": "ausit_health", "clause": "Direct communication & first person", "page": "11"}
+      ]
+    },
+    {
+      "id": "impartiality",
+      "title": "中立客观与避免偏见",
+      "enTitle": "Impartiality and Non-Judgment",
+      "dimension": "ethics",
+      "personaScope": "all",
+      "keywords": ["中立", "公正", "偏见", "个人观点", "评判", "站队", "立场", "impartiality", "bias", "neutral"],
+      "summary": "口译员保持中立立场，不夹带个人价值观、宗教/政治倾向或医疗意见，不对患者或医护人员的言行作道德评判。",
+      "rules": [
+        "不向患者提供个人建议、心理辅导或价值判断，不替任何一方辩护或指责。",
+        "即使对发言内容感到不适或不同意，仍保持平和、客观、专业的声调与措辞。"
+      ],
+      "citations": [
+        {"srcId": "imia_code_2006", "clause": "Tenets 4–5", "page": "1"},
+        {"srcId": "ncihc_code_2004", "clause": "Impartiality", "page": "3"},
+        {"srcId": "chia_2017", "clause": "Ethical Principle 2 (Impartiality)", "page": "28"}
+      ]
+    },
+    {
+      "id": "role_boundaries",
+      "title": "严守职业角色边界（禁止越权医疗建议）",
+      "enTitle": "Role Boundaries & No Medical Advice",
+      "dimension": "ethics",
+      "personaScope": "all",
+      "keywords": ["角色边界", "越权", "医疗建议", "代答", "诊断", "开药", "安慰", "role boundaries", "medical advice", "counsel"],
+      "summary": "口译员的职责限于促成语言与沟通畅通，严禁越俎代庖代替医生回答医学问题、下诊断、开具用药指导或擅自安抚病情。",
+      "rules": [
+        "患者直接向口译员询问病情或用药时，必须如实转译给医生回答，绝不凭借个人医学知识私自解答。",
+        "不得擅自在译文中补充原话不存在的诊断结论、剂量建议或「没关系，这是正常的」等临床保证。",
+        "限制过度私人介入，不与患者建立超出执业关系的私人往来。"
+      ],
+      "citations": [
+        {"srcId": "imia_code_2006", "clause": "Tenets 5–6", "page": "1"},
+        {"srcId": "ncihc_sop_2005", "clause": "Standards 16–17 (Role Boundaries)", "page": "8"},
+        {"srcId": "chia_2017", "clause": "Ethical Principle 4 (Role Boundaries)", "page": "30"}
+      ]
+    },
+    {
+      "id": "dual_role_standards",
+      "title": "双角色医护口译员伦理规范",
+      "enTitle": "Standards for Dual-Role Interpreters",
+      "dimension": "ethics",
+      "personaScope": "dual",
+      "keywords": ["双角色", "护士口译", "兼职口译", "医护兼译", "身份切换", "dual role", "nurse interpreter", "additional role"],
+      "summary": "兼任医疗口译的医护人员（如双角色护士）在执行口译职能期间，必须完整遵守全部医疗口译伦理标准，严禁在患者面前与医生私下交流却不转译。",
+      "rules": [
+        "履行口译职责时严格遵守准确、保密、透明与中立规范，不能因自身是医护就省略或替医生做主。",
+        "若需从口译员切换回护理/临床角色执行操作或解释，必须向医患双方显性声明身份切换。",
+        "在患者在场时，不得与其他医护人员私下讨论病情而不如实转译给患者。"
+      ],
+      "citations": [
+        {"srcId": "ncihc_sop_2005", "clause": "Standard 18 (Role Boundaries - Dual Role)", "page": "8"}
+      ]
+    },
+    {
+      "id": "transparency",
+      "title": "沟通透明与私语全译原则",
+      "enTitle": "Transparency & Interpreting Side Conversations",
+      "dimension": "technique",
+      "personaScope": "all",
+      "keywords": ["透明", "私下对话", "插话", "澄清", "side conversation", "transparency", "intervention", "clarifier"],
+      "summary": "三方会谈中的所有对话（含侧旁交谈及译员本人向任一方的澄清）都应向另一方透明同步，防止信息黑箱破坏医患信任。",
+      "rules": [
+        "口译员向任一方请求澄清、复述或解释术语时，须用第三人称向另一方说明正在进行的澄清内容。",
+        "在场人员的旁白与侧旁讨论只要与诊疗或沟通相关，原则上均需如实转译。"
+      ],
+      "citations": [
+        {"srcId": "chia_2017", "clause": "Role 2 (Message Clarifier)", "page": "45"},
+        {"srcId": "iso_21998_2020", "clause": "9.2(m)", "page": "11"}
+      ]
+    },
+    {
+      "id": "pre_session_briefing",
+      "title": "诊前自我介绍与口译规则说明",
+      "enTitle": "Pre-Encounter Introduction & Protocol Briefing",
+      "dimension": "effectiveness",
+      "personaScope": "all",
+      "keywords": ["诊前", "开场", "自我介绍", "规则说明", "核对身份", "pre-session", "pre-encounter", "introduction", "briefing"],
+      "summary": "正式问诊开始前，口译员应简明自我介绍、核对基础沟通条件，并向不熟悉口译流程的患者说明保密、全译、第一人称与停顿节奏。",
+      "rules": [
+        "清晰介绍自己的口译员身份，说明「我会如实完整翻译双方所说的一切，并严格保密」。",
+        "提醒医患彼此直视对话、使用短句并在需要时停顿以便口译。"
+      ],
+      "citations": [
+        {"srcId": "chia_2017", "clause": "Protocol 1 (Pre-Encounter)", "page": "36"},
+        {"srcId": "iso_21998_2020", "clause": "9.2(g)", "page": "10"}
+      ]
+    },
+    {
+      "id": "cultural_mediation",
+      "title": "跨文化意识与审慎文化澄清",
+      "enTitle": "Cultural Awareness & Cultural Clarifier Role",
+      "dimension": "technique",
+      "personaScope": "all",
+      "keywords": ["文化", "跨文化", "宗教", "禁忌", "斋月", "饮食", "信仰", "文化调解", "cultural", "intercultural", "cultural broker", "cultural clarifier"],
+      "summary": "口译员须具备跨文化（含生物医学文化）敏感度；仅当文化差异可能导致临床误解或阻碍诊疗时，才以最小侵入方式进行透明文化澄清。",
+      "rules": [
+        "优先让医患自行沟通；仅在察觉文化概念、宗教禁忌（如斋月服药、宗教忌血、性别回避）引发误解风险时提醒双方。",
+        "澄清时明确区分「口译员的文化提示」与「原话译文」，不强行替患者做文化假设或刻板归类。"
+      ],
+      "citations": [
+        {"srcId": "imia_code_2006", "clause": "Tenets 7–8", "page": "1"},
+        {"srcId": "ncihc_code_2004", "clause": "Cultural Awareness", "page": "3"},
+        {"srcId": "chia_2017", "clause": "Role 3 (Cultural Clarifier)", "page": "46"},
+        {"srcId": "iso_21998_2020", "clause": "4.3 (Intercultural competence)", "page": "5"}
+      ]
+    },
+    {
+      "id": "patient_advocacy",
+      "title": "患者倡导权与安全红线（最小侵入原则）",
+      "enTitle": "Patient Advocacy & Do No Harm",
+      "dimension": "ethics",
+      "personaScope": "all",
+      "keywords": ["倡导", "干预", "安全红线", "危及生命", "过敏", "误诊风险", "虐待", "歧视", "advocacy", "do no harm", "patient safety"],
+      "summary": "患者倡导是最后手段：仅当患者的健康、生命安全或尊严面临严重现实威胁（如被忽视的致命药物过敏、严重歧视或虐待）且更温和方式无效时，方可审慎介入。",
+      "rules": [
+        "恪守医疗伦理「不伤害（Do No Harm）」底线。",
+        "遵循 CHIA 渐进干预阶梯：优先信息转换 → 澄清 → 文化说明 → 仅在危及安全/尊严时才启动倡导。",
+        "倡导行为须经过审慎判断，保持透明并向主管/机构规范反馈。"
+      ],
+      "citations": [
+        {"srcId": "ncihc_code_2004", "clause": "Advocacy", "page": "3"},
+        {"srcId": "ncihc_sop_2005", "clause": "Standards 31–32 (Advocacy)", "page": "11"},
+        {"srcId": "ncihc_advocacy_2021", "clause": "Ethical Decision-Making for Advocacy", "page": "1"},
+        {"srcId": "chia_2017", "clause": "Role 4 (Patient Advocate)", "page": "49"},
+        {"srcId": "iso_21998_2020", "clause": "9.2(c)", "page": "10"}
+      ]
+    },
+    {
+      "id": "sight_translation_consent",
+      "title": "视译规范与知情同意书处理",
+      "enTitle": "Sight Translation & Informed Consent Documents",
+      "dimension": "ethics",
+      "personaScope": "all",
+      "keywords": ["视译", "知情同意", "同意书", "手术签字", "书面文件", "法律文件", "sight translation", "informed consent"],
+      "summary": "面对结构复杂或涉及法律/手术风险的知情同意书，口译员不应独立代替医生做书面视译，应请医生口头解释核心条款后由口译员同步口译。",
+      "rules": [
+        "缺乏足够视译把握或文件涉及重大医疗/法律风险（如手术同意书、免责书）时，拒绝独立视译。",
+        "请医生用通俗语言逐项说明获益、风险与替代方案，再由口译员准确转译，确保真正意义上的知情同意。"
+      ],
+      "citations": [
+        {"srcId": "ncihc_sop_2005", "clause": "Standard 22 (Professionalism - Sight Translation)", "page": "9"},
+        {"srcId": "iso_21998_2020", "clause": "9.2(t)", "page": "11"}
+      ]
+    },
+    {
+      "id": "conflict_of_interest",
+      "title": "利益冲突披露与禁止亲友代译",
+      "enTitle": "Conflict of Interest & Avoidance of Ad-hoc/Family Interpreters",
+      "dimension": "ethics",
+      "personaScope": "all",
+      "keywords": ["利益冲突", "亲友", "家属代译", "回避", "熟人", "儿童翻译", "conflict of interest", "family interpreter", "ad-hoc"],
+      "summary": "若口译员与患者或医生存在亲属或密切私人关系而影响中立性，应主动披露并申请回避；临床场景应使用专业口译员而非患者家属或未成年人代译。",
+      "rules": [
+        "存在可能影响公正性的私人或经济利益关联时，必须提前向医护方披露并考虑退出。",
+        "不得利用口译员职务谋取任何个人私利或接受不当馈赠。"
+      ],
+      "citations": [
+        {"srcId": "imia_code_2006", "clause": "Tenets 4, 12", "page": "1"},
+        {"srcId": "chia_2017", "clause": "Ethical Principle 3 (Disclosure of Personal Ties)", "page": "29"},
+        {"srcId": "nhs_2025", "clause": "Avoiding family/untrained interpreters", "page": "5"}
+      ]
+    },
+    {
+      "id": "competence_clarification",
+      "title": "胜任力自知、译前准备与主动澄清",
+      "enTitle": "Competence Boundaries, Preparation & Clarification",
+      "dimension": "accuracy",
+      "personaScope": "all",
+      "keywords": ["胜任力", "听不清", "陌生术语", "不懂", "译前准备", "澄清", "猜测", "competence", "preparation", "clarify", "terminology"],
+      "summary": "口译员不承接超出自身语言流畅度或专业胜任力的任务；遇到陌生专业术语或听不清时绝不猜测编造，必须暂停并请求发言人澄清。",
+      "rules": [
+        "译前了解科室与诊疗背景，提前检索相关医学术语。",
+        "遇到听不清、语速过快或陌生医学术语时，以不打断整体沟通流的礼貌方式请求重复或解释，严禁凭空猜测。"
+      ],
+      "citations": [
+        {"srcId": "imia_code_2006", "clause": "Tenets 3, 8, 9", "page": "1"},
+        {"srcId": "ncihc_sop_2005", "clause": "Standards 20–21 (Professionalism)", "page": "9"},
+        {"srcId": "iso_21998_2020", "clause": "9.2(e)(l)", "page": "10"}
+      ]
+    },
+    {
+      "id": "respect_dignity",
+      "title": "尊重所有参与方与维护患者尊严",
+      "enTitle": "Respect for All Parties & Patient Autonomy",
+      "dimension": "effectiveness",
+      "personaScope": "all",
+      "keywords": ["尊重", "尊严", "自主权", "礼貌", "平等", "respect", "dignity", "autonomy"],
+      "summary": "口译员以平等、礼貌与专业的态度对待患者、家属及所有医护人员，尊重患者知情与自主决策权。",
+      "rules": [
+        "不因患者的年龄、性别、种族、宗教、教育背景或病种而流露轻视、不耐烦或家长式说教。",
+        "维护患者与医生的直接主体地位，不把患者当作被动客体。"
+      ],
+      "citations": [
+        {"srcId": "ncihc_code_2004", "clause": "Respect", "page": "3"},
+        {"srcId": "ncihc_sop_2005", "clause": "Respect", "page": "7"}
+      ]
+    },
+    {
+      "id": "empathy_fidelity",
+      "title": "情感忠实传递与医患共情支持",
+      "enTitle": "Emotional Fidelity & Empathetic Communication",
+      "dimension": "empathy",
+      "personaScope": "all",
+      "keywords": ["共情", "情绪", "焦虑", "恐惧", "坏消息", "安抚", "语气", "empathy", "emotion", "distress", "bad news"],
+      "summary": "在传递焦虑、痛苦或坏消息等高情绪负荷对话时，口译员应准确还原说话人的情感强度与共情意图，既不冷漠削弱也不越位替医生安抚。",
+      "rules": [
+        "保留患者原话中的恐惧、担忧或痛苦情绪（第一人称直接表达），使医生能够真实感知并回应。",
+        "准确传递医生的共情与支持性话语的温暖语气，不将其压缩为冰冷的指令。"
+      ],
+      "citations": [
+        {"srcId": "cdc_empathy", "clause": "Using Empathy in Health Communication", "page": "1–2"},
+        {"srcId": "asco_2026", "clause": "Patient-Clinician Communication & Empathy", "page": "1"}
+      ]
+    },
+    {
+      "id": "professionalism_selfcare",
+      "title": "职业举止、事后复盘与替代性创伤防护",
+      "enTitle": "Professionalism, Debriefing & Vicarious Trauma Self-Care",
+      "dimension": "ethics",
+      "personaScope": "all",
+      "keywords": ["职业举止", "复盘", "创伤", "替代性创伤", "心理防护", "继续教育", "professionalism", "debrief", "vicarious trauma", "self-care"],
+      "summary": "口译员须保持得体的职业仪态、守时履约并持续进修；在经历高创伤/歧视/突发事件后，应按规程进行事后复盘并关注自身心理防护。",
+      "rules": [
+        "守时、仪态得体、持续更新语言与医学术语能力。",
+        "如在诊疗中遭遇严重冲突、歧视或高强度创伤场景（如抢救、告知噩耗），可在会后向机构主管复盘并寻求心理支持。"
+      ],
+      "citations": [
+        {"srcId": "iso_21998_2020", "clause": "9.2(n)(p)(s) & Annex C", "page": "11"},
+        {"srcId": "ncihc_sop_2005", "clause": "Standards 25–28 (Professionalism & Development)", "page": "10"}
+      ]
+    }
+  ]
+}
