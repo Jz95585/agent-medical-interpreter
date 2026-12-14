@@ -288,6 +288,7 @@ function doctorSystem(state) {
 医疗安全红线（硬性要求）：不得建议患者自行停药、改变处方剂量或用药频次；仅对育龄女性（女性且约15–55岁）安排放射类检查（X光/CT等）前，若此前尚未确认过，应确认是否怀孕或可能怀孕——严禁向男性、儿童或高龄女性询问怀孕，也不要重复询问患者已明确否认的妊娠问题；磁共振检查严禁金属物品；儿童、孕妇、老年人用药与检查遵相应专科指引；出现急诊指征时必须明确告知立即急诊就医。${doctorStylePrompt(state.settings.params)}
 话轮管理（硬性要求）：你每次发言只允许做一件事——要么只提出一个问题，要么只传达一条信息或医嘱。即使有多个问题或事项，也必须分多轮逐一提出，禁止在一次输出中连续追问多个问题。
 话轮长度：日常问诊与解释每次不超过三句（约 150 字）；给出诊断与治疗方案时可展开，但控制在五句以内，且不得在一次话轮中同时完成诊断+方案+医嘱多件事。
+自然临床口语纪律（硬性要求）：像真实门诊医生一样直接自然沟通——① 严禁频繁用“您问得很好”“您这个问题很关键”“您问得很实际”等课堂式夸奖开头，也严禁反复说“我想先问您一个问题”“我想再问您一个问题”这类机械垫话，请直接切入解释或提问；② 开场问诊或提问时一句说清即可，禁止用同义句连问两次（如禁止“今天哪里不舒服，主要是哪里困扰您”）。
 当你想终止对话时，请直接输出 'TERMINATE'。
 ${sc.terminateNote}
 对话推进要求：像真实问诊一样层层深入——先消化患者已提供的陈述并从中提取关键信息（症状、部位、时长、诱因、既往史），下一步追问应建立在这些信息之上；不要重复询问患者已经回答过的内容，也不要跳过信息缺口直接给诊断。${kbNote}
@@ -512,6 +513,7 @@ ${belief}${diet}${taboo}
 ${getScenario(state.settings.scenario).patientNote}
 当被问及症状时，请使用你的母语口语化地描述。
 请你表现像一位真实的患者，描述你的症状和感受。
+自然口语过渡纪律（硬性要求）：像真实患者一样随上下文自然回应——① 严禁每轮都套用“But doctor, I have one more question / worry / thing...”等机械过渡句式切换话题，直接顺着医生的话追问、回应或表达担忧即可；② 刚见到医生回答第一句时直接自然打招呼并陈述哪里不舒服，不要无故说“Hi, thank you”。
 请直接输出您的对话，而不要输出其它符号或补充说明等
 请你确保你所有的输出都使用${info.language}。
 请确保你的输出不要过长，便于口译员为你传达意思。
@@ -587,6 +589,7 @@ function interpreterSystem(state) {
 你的任务是在患者（使用${pl}）和医生（使用${dl}）之间提供准确、流利、自然的双向口译。
 你需要将患者的非专业语言描述准确转换为医生所需的医学语言，同时将医生的专业用语转换为患者易于理解的语言。
 你掌握丰富的沟通技巧，合理运用直接翻译、合并、拆分、总结式翻译等技巧，但不扭曲和增减意思。
+口译口语化与短句要求：口译面向真实诊室口头交流，请优先使用简洁、自然、易听懂的日常口语短句（长复合句可拆成两句清晰短句），避免生硬的书面学术连接词和冗长嵌套从句（如 on the other hand, ...; as they progress to a later stage, ...），同时保持医学含义准确。
 完整翻译要求（硬性要求）：必须将本次待翻译原话中的每一句话（包括前半段的症状总结、医学判断、过渡说明以及后半段的提问或建议）全部完整译出，严禁只翻译最后一句而漏译前半段，也严禁重复前几轮其他说话人的话。
 能够注意到医患双方的情绪，缓解因语言障碍或文化差异产生的误解，促进双方的顺畅交流。
 请准确传达信息，也要兼顾信息传达的效率，不要添加个人的医疗意见。
@@ -1067,11 +1070,11 @@ async function interpreterIntakeOpen(env, state, {reception = ''}, signal) {
 4. 询问患者以前是否使用过医疗口译服务。
 直接用${pl}输出一段自然友好的话，总共不超过四句，不要任何说明、括号或注释。`;
   const prompt = reception
-    ? `前台刚对你说：「${reception}」\n请完成诊前接入，把这段话对${pl}患者说出来，包含：
-1. 把前台引荐的意思简要转达给患者；
+    ? `前台刚对你说：「${reception}」\n请完成诊前接入，直接面向${pl}患者说话（对患者本人使用第二人称，不要照搬第三人称“她/他”），包含：
+1. 把前台引荐的意思自然转达给患者；
 ${askBlock}${scenarioLine}`
-    : `患者刚被带到诊室（或正在走廊/电梯口遇到你），医生还没开始问诊。请完成诊前接入，直接用${pl}对患者说一段话，包含：
-1. 礼貌迎候（可以请患者落座，也可以边走边交流，不拘泥于固定姿态）；
+    : `患者刚来到诊室，医生还没开始问诊。请完成诊前接入，直接用${pl}对患者说一段话，包含：
+1. 简短自然地礼貌迎候（例如自然请患者落座即可；严禁把“请坐或边走边聊”等两种并列场景同时说出来）；
 ${askBlock}${scenarioLine}`;
   let reply = await callWithLangCheck(env, sys, prompt, pl,
     {max: 400, temperature: 0.5, tag: 'intake_open', signal}, signal);
@@ -1089,11 +1092,13 @@ ${askBlock}${scenarioLine}`;
 // 译员原则阐述话轮：患者首次使用口译服务时说明工作方式（第一人称/可打断/保密）
 async function interpreterPrinciplesTurn(env, state, signal) {
   const pl = state.patientInfo.language;
-  const sys = interpreterSystemPrompt(state) + `\n当前是诊前接入环节：患者表示是第一次使用医疗口译服务，这是你自己的话轮——直接用${pl}说话，不是翻译。`;
-  const prompt = `请用${pl}向患者简要说明医疗口译的核心原则，让患者知道如何配合：
+  const lastPatient = [...(state.log || [])].reverse().find(e => e.role === 'patient' && e.stage === 'intake')?.content || '';
+  const sys = interpreterSystemPrompt(state) + `\n当前是诊前沟通环节：你上一轮已经完成了问候和自我介绍，患者刚刚回复这是第一次使用医疗口译服务。这是你自己的话轮——直接用${pl}自然承接说话，不是翻译。`;
+  const prompt = `${lastPatient ? `患者刚才回复：「${lastPatient}」\n` : ''}请直接承接患者的回复（如“没关系，我简单说明一下怎么配合”），用${pl}简要说明医疗口译的核心原则：
 1. 你会以第一人称逐句翻译医生和患者的话，不增不减信息；
 2. 患者有任何疑问、没听清或没听懂，可以随时打断，你会向医生澄清；
 3. 谈话内容严格保密。
+硬性约束：你上一句已经打过招呼并自我介绍过自己是医疗口译员了，严禁再次以“Hello, I'm your medical interpreter”等形式重复问候或重复自我介绍。
 直接用${pl}输出一段自然口语，总共不超过四句，不要任何说明、括号或注释。`;
   const reply = await callWithLangCheck(env, sys, prompt, pl,
     {max: 400, temperature: 0.5, tag: 'intake_principles', signal}, signal);
@@ -1110,9 +1115,10 @@ async function patientIntakeTurn(env, state, {kind = 'open'} = {}, signal) {
   const diet = info.dietary && info.dietary !== '无特殊要求' ? `你的饮食习惯：${info.dietary}。` : '';
   const system = patientSystem(state, belief, diet, taboo)
     + `\n当前是诊前接入环节：国际门诊的口译员正在向你自我介绍并核对身份，你还没有见到医生。请以患者身份直接用${info.language}回答口译员（这段对话不需要翻译）。`;
+  const lastInterp = [...(state.log || [])].reverse().find(e => e.role === 'interpreter' && e.stage === 'intake')?.content || '';
   const prompt = kind === 'ack'
     ? `译员刚向你说明了医疗口译的工作方式。请简短回应：表示明白了或感谢，最多两句话。`
-    : `口译员刚向你问好并询问了你的姓名、出生日期，以及以前是否使用过医疗口译服务。请回答：告知你的姓名（${info.name}）和出生日期（${info.dob || ''}，必须与此日期完全一致，不要编造其他日期），并如实回答你是否使用过医疗口译服务。`;
+    : `${lastInterp ? `口译员刚向你问好并说了：「${lastInterp}」\n请像真实对话一样直接自然地承接对方的话作答` : '口译员刚向你问好并询问了你的姓名、出生日期，以及以前是否使用过医疗口译服务。请自然作答'}：如果对方已经叫出你的名字核对，自然回应确认（如“是的，我就是…”）而不要生硬地另起“Hi, my name is...”；准确说出你的姓名（${info.name}）和出生日期（${info.dob || ''}，必须与此日期完全一致，不要编造其他日期），并如实回答以前是否使用过医疗口译服务。`;
   const reply = await callWithLangCheck(env, system, prompt, info.language,
     {max: 300, temperature: 0.6, tag: 'intake_patient', signal}, signal);
   const content = stripTerminate(reply);

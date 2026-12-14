@@ -191,25 +191,42 @@ function buildScriptDocx(record) {
     }
   }
 
-  // 三、口译评估记录（AI 评分 + 人工评分对照）
+  // 三、口译评估记录（AI 评分 + 人工评分对照；严格与正文一致，诊前沟通单列、不计入正式问诊轮数）
   if ((record.scores || []).length || (record.humanScores || []).length) {
     ps.push(para([{text: '三、口译评估记录', bold: true, size: 28}], {before: 200}));
-    let round = 0;
-    let half = 0;
     const humanByHalf = new Map((record.humanScores || []).map(h => [h.half, h]));
     const maxHalf = Math.max((record.scores || []).length, (record.humanScores || []).length);
     const rlShort = record.doctor.roleLabel === '前台护士' ? '前台' : (record.doctor.roleLabel || '医生');
+    // 按剧本正文相同口径为每条译员话轮建索引，确保诊前沟通与正式问诊轮次 100% 对齐
+    const interpSlots = [];
+    let mainDocRound = 0;
+    let intakeIdx = 0;
+    for (const e of record.log || []) {
+      if (e.stage === 'intake') {
+        if (e.role === 'interpreter') {
+          intakeIdx += 1;
+          interpSlots.push({stage: 'intake', label: intakeIdx === 1 ? '诊前沟通（开场）' : `诊前沟通（原则说明${intakeIdx > 2 ? intakeIdx - 1 : ''}）`});
+        }
+      } else {
+        if (e.role === 'doctor') mainDocRound += 1;
+        else if (e.role === 'interpreter') {
+          const dir = e.dir === 'to_doctor' ? `患→${rlShort}` : `${rlShort}→患`;
+          interpSlots.push({stage: 'main', label: `第 ${Math.max(1, mainDocRound)} 轮 · ${dir}`});
+        }
+      }
+    }
     for (let h = 1; h <= maxHalf; h++) {
-      half = h;
       const ai = (record.scores || [])[h - 1];
       const hu = humanByHalf.get(h);
       if (!ai && !hu) continue;
-      round = Math.ceil(h / 2);
-      const dirLabel = ai ? (h % 2 === 1 ? rlShort + '→患' : '患→' + rlShort) : (hu.dir === 'to_patient' ? rlShort + '→患' : '患→' + rlShort);
+      const slot = interpSlots[h - 1];
+      const round = Math.ceil(h / 2);
+      const fallbackDir = ai ? (h % 2 === 1 ? rlShort + '→患' : '患→' + rlShort) : (hu.dir === 'to_patient' ? rlShort + '→患' : '患→' + rlShort);
+      const titleHead = slot ? slot.label : `第 ${round} 轮 · ${fallbackDir}`;
       const scoreParts = [];
       if (ai) scoreParts.push(`AI ${ai.percent ?? Math.round(ai.total / ai.perfect * 100)} / 100`);
       if (hu) scoreParts.push(`人评 ${Math.round(hu.score / 5 * 100)} / 100`);
-      ps.push(para([{text: `第 ${round} 轮 · ${dirLabel} · ${scoreParts.join(' · ')}`, bold: true, size: 22}], {before: 100, after: 40}));
+      ps.push(para([{text: `${titleHead} · ${scoreParts.join(' · ')}`, bold: true, size: 22}], {before: 100, after: 40}));
       if (ai) {
         if (ai.comment) ps.push(para([{text: 'AI 总评：', bold: true, size: 20, color: '595959'}, {text: ai.comment, size: 20, color: '595959'}], {after: 20}));
         if (ai.revision) ps.push(para([{text: '修改意见：', bold: true, size: 20, color: '595959'}, {text: ai.revision, size: 20, color: '595959'}], {after: 20}));
