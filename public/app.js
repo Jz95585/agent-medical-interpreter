@@ -24,6 +24,9 @@ const state = {
   promptDefaults: null, // 当前场景+译员类型的默认提示词，用于恢复默认
   copilotRole: 'interpreter', // Copilot 视角：interpreter | doctor
   copilotTerms: [],   // Copilot 已弹出术语（去重保序）
+  copilotVisuals: [], // Copilot 本次现场已唤起配图
+  visualAids: [],     // 当前对话三方共享教材配图列表（去重保序）
+  visualModalIdx: 0,  // 大图共享灯箱当前索引
   askMode: 'qa',      // 右栏 AI 助手模式：qa（演练答疑）| assess（患者隐私预评估）
 };
 
@@ -206,9 +209,28 @@ async function init() {
   });
   $('#copilotClearBtn').onclick = () => {
     state.copilotTerms = [];
+    state.copilotVisuals = [];
     $('#copilotSubList').innerHTML = '<p class="empty">等待现场字幕输入…（可点击「🎤 开始离线监听」或直接输入字幕）</p>';
     $('#copilotTermList').innerHTML = '<p class="empty">听到医学术语时将自动弹出中英对照与解释。</p>';
+    renderCopilotVisuals();
   };
+  // 三方共享临床图鉴视图与大图灯箱事件绑定
+  $('#visualBrowseBtn').onclick = () => openVisualModal(0, true);
+  $('#copilotVisualBrowseBtn').onclick = () => openVisualModal(0, true);
+  $('#vaSearchOpenBtn').onclick = () => openVisualModal(0, true);
+  $('#vaHideBtn').onclick = () => { $('#visualAidDock').hidden = true; };
+  $('#vmCloseBtn').onclick = () => closeVisualModal();
+  $('#visualModal').addEventListener('click', e => { if (e.target.id === 'visualModal') closeVisualModal(); });
+  $('#vmPrevBtn').onclick = () => stepVisualModal(-1);
+  $('#vmNextBtn').onclick = () => stepVisualModal(1);
+  $('#vmSearchBtn').onclick = () => searchVisualLibrary();
+  $('#vmSearchInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); searchVisualLibrary(); } });
+  document.addEventListener('keydown', e => {
+    if ($('#visualModal').hidden) return;
+    if (e.key === 'Escape') closeVisualModal();
+    else if (e.key === 'ArrowLeft') stepVisualModal(-1);
+    else if (e.key === 'ArrowRight') stepVisualModal(1);
+  });
   // 左侧患者/科室参数变更时，若当前在 Copilot 模式则同步刷新诊前提示卡
   ['#department', '#religion', '#diet', '#taboos', '#gender', '#age'].forEach(sel => {
     const el = $(sel);
@@ -478,6 +500,10 @@ function clearCols() {
   $('#refBox').hidden = true;
   $('#refBoxM2').hidden = true;
   $('#inputBoxM2').hidden = true;
+  state.visualAids = [];
+  if ($('#visualAidDock')) $('#visualAidDock').hidden = true;
+  if ($('#visualAidStrip')) $('#visualAidStrip').innerHTML = '';
+  updateVisualBrowseBadge();
   state.aiTotals = [];
   state.lastPairs = null;
   state.sessionId = null;
@@ -884,6 +910,12 @@ function handleAutoEvent(ev) {
       break;
     }
     case 'score': addScoreCard(ev.score, `${ev.round ? '第' + ev.round + '轮' : '诊前沟通'} · ${dirLabel(ev.for)}`, lastMsg('.msg.interpreter')); break;
+    case 'visual_aid': {
+      if (Array.isArray(ev.images) && ev.images.length) {
+        pushVisualAids(ev.images, {appendInline: true});
+      }
+      break;
+    }
     case 'done': {
       $('#stopBtn').hidden = true;
       $('#stopBtn').disabled = false;
@@ -1003,6 +1035,9 @@ async function submitTranslation() {
         $('#inputHint').textContent = `请将${data.next.speaker === 'doctor' ? roleLabel() : '患者'}的话译成${target}` +
           (data.hint ? `（参考要点：${data.hint.title} — ${data.hint.zh}）` : '');
       }
+    }
+    if (Array.isArray(data.visualAids) && data.visualAids.length) {
+      pushVisualAids(data.visualAids, {appendInline: true});
     }
     $('#translationInput').value = '';
   } finally {
@@ -1228,6 +1263,9 @@ async function submitM2() {
       return;
     }
     if (data.next) bubble('#patientCol', `患者 · 第${data.next.round}轮`, data.next.text, '', data.next.lang);
+    if (Array.isArray(data.visualAids) && data.visualAids.length) {
+      pushVisualAids(data.visualAids, {appendInline: true});
+    }
     $('#utteranceInput').value = '';
     $('#inputHintM2').textContent = '继续以医生身份回应（卡住可点参考建议）。';
   } finally {
@@ -1578,7 +1616,12 @@ async function scanCopilotSubtitle(overrideText = '', asrCorrections = []) {
   try {
     const resp = await fetch('/api/copilot/terms', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({text, dept: $('#department')?.value || '', role: state.copilotRole}),
+      body: JSON.stringify({
+        text,
+        dept: $('#department')?.value || '',
+        role: state.copilotRole,
+        excludeImageIds: state.copilotVisuals.map(v => v.id),
+      }),
     });
     const data = await resp.json();
     const allCorr = [...(Array.isArray(asrCorrections) ? asrCorrections : []), ...(Array.isArray(data.corrections) ? data.corrections : [])];
@@ -1598,6 +1641,14 @@ async function scanCopilotSubtitle(overrideText = '', asrCorrections = []) {
         state.copilotTerms = [t, ...state.copilotTerms.filter(x => x.zh !== t.zh)].slice(0, 30);
       }
       renderCopilotTerms();
+    }
+    if (resp.ok && Array.isArray(data.visualAids) && data.visualAids.length) {
+      for (const img of data.visualAids) {
+        if (!state.copilotVisuals.some(x => x.id === img.id)) state.copilotVisuals.unshift(img);
+      }
+      state.copilotVisuals = state.copilotVisuals.slice(0, 12);
+      renderCopilotVisuals();
+      pushVisualAids(data.visualAids, {appendInline: false, showDock: false});
     }
   } catch (e) {
     setStatus('术语识别失败：' + e.message);
@@ -1771,6 +1822,201 @@ function renderCopilotTerms() {
     ${t.source ? `<div class="termNote" style="color:var(--muted,#666);font-size:12px;">来源：${esc(t.source)}${t.code ? ` · ICD-11 ${esc(t.code)}` : ''}</div>` : ''}
     ${isDoc && t.doctorTip ? `<div class="termTip">🩺 医生表达参考：${esc(t.doctorTip)}</div>` : ''}
   </div>`).join('');
+}
+
+// ─── 三方共享医学配图视图（对话实时唤起 + 大图灯箱 + 手动查图）───
+function updateVisualBrowseBadge() {
+  const btn = $('#visualBrowseBtn');
+  if (!btn) return;
+  const n = state.visualAids.length;
+  btn.textContent = n ? `🖼️ 共享图鉴 (${n})` : '🖼️ 共享图鉴';
+}
+
+function pushVisualAids(images, {appendInline = true, showDock = true} = {}) {
+  if (!Array.isArray(images) || !images.length) return;
+  let added = [];
+  for (const img of images) {
+    if (!img || !img.id || !img.imageUrl) continue;
+    const existIdx = state.visualAids.findIndex(x => x.id === img.id);
+    if (existIdx === -1) {
+      state.visualAids.push(img);
+      added.push({img, idx: state.visualAids.length - 1});
+    }
+  }
+  if (!added.length) return;
+  renderVisualDock(showDock);
+  updateVisualBrowseBadge();
+  if (appendInline && $('#chatCol')) {
+    for (const {img, idx} of added) {
+      const card = document.createElement('div');
+      card.className = 'vaInlineCard';
+      card.title = '点击展开三方共享大图视图（医/患/译共同查看）';
+      card.innerHTML = `<img src="${esc(img.imageUrl)}" alt="${esc(img.title)}" loading="lazy">
+        <div class="vaInlineBody">
+          <div class="vaInlineHead">🖼️ 已为三方唤起教材配图 · 点击放大共享查看</div>
+          <div class="vaInlineTitle">${esc(img.title)}</div>
+          <div class="vaInlineDesc">${esc(img.patientExplainZh || img.visualDescription || '')}</div>
+          <div class="vaCardSrc">${esc(img.sourceLabel || '')}</div>
+        </div>`;
+      card.onclick = () => openVisualModal(idx);
+      $('#chatCol').appendChild(card);
+    }
+    $('#chatCol').scrollTop = $('#chatCol').scrollHeight;
+  }
+}
+
+function renderVisualDock(showDock = true) {
+  const dock = $('#visualAidDock');
+  const strip = $('#visualAidStrip');
+  if (!dock || !strip) return;
+  if (!state.visualAids.length) {
+    dock.hidden = true;
+    strip.innerHTML = '';
+    return;
+  }
+  strip.innerHTML = state.visualAids.map((img, i) => `<button class="vaCard" type="button" data-vaidx="${i}">
+    <img src="${esc(img.imageUrl)}" alt="${esc(img.title)}" loading="lazy">
+    <div class="vaCardMeta">
+      <div class="vaCardTitle">${esc(img.title)}</div>
+      <div class="vaCardSrc">${esc(img.categoryLabel || '')} · ${esc(img.sourceLabel || '')}</div>
+    </div>
+  </button>`).join('');
+  strip.querySelectorAll('.vaCard').forEach(btn => {
+    btn.onclick = () => openVisualModal(Number(btn.dataset.vaidx));
+  });
+  if (showDock) dock.hidden = false;
+}
+
+function renderCopilotVisuals() {
+  const box = $('#copilotVisualList');
+  if (!box) return;
+  if (!state.copilotVisuals.length) {
+    box.innerHTML = '<p class="empty">对话涉及解剖结构、检查操作或影像时，将自动弹出对应人卫教材配图供医/患/译三方共同查看。</p>';
+    return;
+  }
+  box.innerHTML = state.copilotVisuals.map(img => `<button class="vaCard" type="button" data-cimg="${esc(img.id)}">
+    <img src="${esc(img.imageUrl)}" alt="${esc(img.title)}" loading="lazy">
+    <div class="vaCardMeta">
+      <div class="vaCardTitle">${esc(img.title)}</div>
+      <div class="vaCardSrc">${esc(img.sourceLabel || '')}</div>
+    </div>
+  </button>`).join('');
+  box.querySelectorAll('.vaCard').forEach(btn => {
+    btn.onclick = () => {
+      const id = btn.dataset.cimg;
+      let idx = state.visualAids.findIndex(x => x.id === id);
+      if (idx === -1) {
+        const found = state.copilotVisuals.find(x => x.id === id);
+        if (found) { state.visualAids.push(found); idx = state.visualAids.length - 1; }
+      }
+      if (idx >= 0) openVisualModal(idx);
+    };
+  });
+}
+
+function renderVisualModal() {
+  const list = state.visualAids;
+  const body = $('#vmBody');
+  if (!list.length) {
+    $('#vmTitle').textContent = '三方共享医学配图视图';
+    $('#vmEnTitle').textContent = '在下方输入关键词（如 肾结石 / 心电图 / 膝关节 / 甲状腺）即可检索人卫核心教材配图';
+    $('#vmCatBadge').textContent = '79 张教材图库';
+    $('#vmCounter').textContent = '0 / 0';
+    body.hidden = true;
+    return;
+  }
+  const idx = Math.max(0, Math.min(list.length - 1, state.visualModalIdx));
+  state.visualModalIdx = idx;
+  const img = list[idx];
+  body.hidden = false;
+  $('#vmTitle').textContent = img.title || '';
+  $('#vmEnTitle').textContent = img.enTitle || '';
+  $('#vmCatBadge').textContent = img.categoryLabel || '医学教学图';
+  $('#vmCounter').textContent = `${idx + 1} / ${list.length}`;
+  $('#vmImg').src = img.imageUrl;
+  $('#vmImg').alt = img.title || '医学教学配图';
+  const m = img.metadata || {};
+  const isbn = m.isbn ? ` · ISBN ${m.isbn}` : '';
+  $('#vmSource').textContent = `权威出处：${img.sourceLabel || ''}${m.publisher ? `（${m.publisher}，${m.year || ''}）` : ''}${isbn}`;
+  $('#vmExplainZh').textContent = img.patientExplainZh || '暂无中文通俗解说。';
+  $('#vmExplainEn').textContent = img.patientExplainEn || 'No English explanation available.';
+  $('#vmInterpTip').textContent = img.interpreterTip || '请结合图上解剖标注与患者母语习惯清晰转译。';
+  $('#vmDesc').textContent = img.visualDescription || '';
+  $('#vmKeywords').innerHTML = (img.keywords || []).slice(0, 10).map(k => `<span class="briefTag">${esc(k)}</span>`).join('');
+}
+
+async function openVisualModal(idx = 0, focusSearch = false) {
+  state.visualModalIdx = idx;
+  $('#visualModal').hidden = false;
+  if (!state.visualAids.length && focusSearch) {
+    // 尚无自动唤起图时，默认拉取当前疾病或精选前 6 张供浏览
+    const disease = $('#disease')?.value?.trim() || '';
+    const q = disease || '肾结石 心电图 膝关节 消化系统';
+    await searchVisualLibrary(q, true);
+  }
+  renderVisualModal();
+  if (focusSearch) $('#vmSearchInput')?.focus();
+}
+
+function closeVisualModal() {
+  $('#visualModal').hidden = true;
+}
+
+function stepVisualModal(delta) {
+  if (!state.visualAids.length) return;
+  state.visualModalIdx = (state.visualModalIdx + delta + state.visualAids.length) % state.visualAids.length;
+  renderVisualModal();
+}
+
+async function searchVisualLibrary(presetQuery = '', silentIfEmpty = false) {
+  const input = $('#vmSearchInput');
+  const q = (presetQuery || input?.value || '').trim();
+  const resBox = $('#vmSearchResults');
+  try {
+    const url = q
+      ? `/api/kb/images?q=${encodeURIComponent(q)}&limit=8`
+      : '/api/kb/images';
+    const resp = await fetch(url);
+    const data = await resp.json();
+    const items = Array.isArray(data.items) ? data.items : (Array.isArray(data.images) ? data.images.slice(0, 8) : []);
+    if (!items.length) {
+      if (!silentIfEmpty) {
+        resBox.hidden = false;
+        resBox.innerHTML = '<p class="empty">未找到匹配配图，请尝试更通用的器官/检查词（如 肾、心脏、肺、肝、脑MRI、膝关节、甲状腺）。</p>';
+      }
+      return;
+    }
+    // 展示候选缩略图，点击即加入当前共享视图并放大展示
+    resBox.hidden = false;
+    resBox.innerHTML = items.map((img, i) => `<button class="vaCard" type="button" data-sridx="${i}">
+      <img src="${esc(img.imageUrl)}" alt="${esc(img.title)}" loading="lazy">
+      <div class="vaCardMeta">
+        <div class="vaCardTitle">${esc(img.title)}</div>
+        <div class="vaCardSrc">${esc(img.sourceLabel || '')}</div>
+      </div>
+    </button>`).join('');
+    resBox.querySelectorAll('.vaCard').forEach(btn => {
+      btn.onclick = () => {
+        const picked = items[Number(btn.dataset.sridx)];
+        let idx = state.visualAids.findIndex(x => x.id === picked.id);
+        if (idx === -1) {
+          state.visualAids.push(picked);
+          idx = state.visualAids.length - 1;
+          renderVisualDock(false);
+          updateVisualBrowseBadge();
+        }
+        state.visualModalIdx = idx;
+        renderVisualModal();
+      };
+    });
+    if (!state.visualAids.length && items.length) {
+      state.visualAids.push(items[0]);
+      state.visualModalIdx = 0;
+      renderVisualModal();
+    }
+  } catch (e) {
+    setStatus('检索教材配图失败：' + e.message);
+  }
 }
 
 // ─── 语音输入：MediaRecorder 录音 → 服务端 SenseVoice 转写（#12，替代不可靠的 Web Speech API）───

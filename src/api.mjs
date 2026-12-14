@@ -88,9 +88,30 @@ function makeState(settings) {
     hintUsed: 0,
     sqlQueries: [],
     msdLevel: null,   // 知识库覆盖级别：disease / related / none
+    shownImageIds: [], // 本场已自动唤起过的教材配图 ID（冷却去重）
+    visualAids: [],    // 本场唤起过的教材配图详情（存档与 APA 引用）
     round: 0,
     done: false,
   };
+}
+
+// 对话中实时检索并唤起教材配图（高阈值防误触发 + 会话级去重冷却，单场最多自动唤起 6 张）
+function triggerVisualAids(state, text, max = 1) {
+  if (!text || (state.shownImageIds || []).length >= 6) return [];
+  const hits = searchImages(text, {
+    dept: state.doctor?.specialization || '',
+    limit: max,
+    minScore: 14,
+    excludeIds: state.shownImageIds || [],
+  });
+  if (!hits.length) return [];
+  state.shownImageIds = state.shownImageIds || [];
+  state.visualAids = state.visualAids || [];
+  for (const h of hits) {
+    state.shownImageIds.push(h.id);
+    state.visualAids.push(h);
+  }
+  return hits;
 }
 
 async function persist(kind, state, extra = {}) {
@@ -168,6 +189,8 @@ function recordOf(state, extra = {}) {
     msdLevel: state.msdLevel || null,
     textbookRefs,
     ethicsRefs,
+    visualAids: state.visualAids || [],
+    extraRefs: (state.visualAids || []).filter(v => v.metadata),
     consumerPlain: state.consumerPlain || '',
     teaching: state.teaching || null,
     sqlQueries: state.sqlQueries,
@@ -439,6 +462,8 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
       const doctor = await doctorTurn(env, state, runSignal);
       const docRec = tracker.recordTurn({role: 'doctor', round: state.round, text: doctor.content});
       send({type: 'message', round: state.round, speaker: 'doctor', lang: settings.doctorLanguage, text: doctor.content});
+      const docImgs = triggerVisualAids(state, doctor.content, 1);
+      if (docImgs.length) send({type: 'visual_aid', round: state.round, speaker: 'doctor', images: docImgs});
 
       if (doctor.content && !noInterpreter) {
         const contract1 = {...tracker.expectTurn({role: 'interpreter', dir: 'to_patient', round: state.round, sourceTurnId: docRec.id}), sourceText: doctor.content};
@@ -455,6 +480,8 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
       const patient = await patientTurn(env, state, runSignal);
       const patRec = tracker.recordTurn({role: 'patient', round: state.round, text: patient.content});
       send({type: 'message', round: state.round, speaker: 'patient', lang: state.patientInfo.language, text: patient.content});
+      const patImgs = triggerVisualAids(state, patient.content, 1);
+      if (patImgs.length) send({type: 'visual_aid', round: state.round, speaker: 'patient', images: patImgs});
 
       let interp2Terminated = false;
       if (patient.content && !noInterpreter) {
@@ -684,6 +711,8 @@ async function drillStep(env, body) {
     result.exportId = fin.exportId;
     sessions.delete(body.sessionId);
   }
+  const stepVisuals = triggerVisualAids(state, [translation, next?.text].filter(Boolean).join(' '), 1);
+  if (stepVisuals.length) result.visualAids = stepVisuals;
   return json({next, ...result});
 }
 
@@ -802,6 +831,8 @@ async function m2Turn(env, body) {
     result.next = {speaker: 'patient', lang: state.patientInfo.language, text: patient.content, round: sess.half};
   }
 
+  const m2Visuals = triggerVisualAids(state, [utterance, patient.content].filter(Boolean).join(' '), 1);
+  if (m2Visuals.length) result.visualAids = m2Visuals;
   if (!state.done && sess.half >= state.settings.maxRounds) {
     state.done = true;
     result.finished = {reason: 'max_rounds', text: ''};
@@ -1077,7 +1108,9 @@ async function route(request, env) {
     const text = String(body.text || '');
     const {correctedText, corrections} = correctMedicalText(text, {dept});
     const terms = matchTerms(text, {dept, role, limit: Number(body.limit) || 8});
-    return json({terms, correctedText, corrections, glossarySize: glossarySize(), stats: glossaryStats()});
+    const excludeImageIds = Array.isArray(body.excludeImageIds) ? body.excludeImageIds : [];
+    const visualAids = searchImages(correctedText || text, {dept, limit: 2, minScore: 14, excludeIds: excludeImageIds});
+    return json({terms, visualAids, correctedText, corrections, glossarySize: glossarySize(), stats: glossaryStats()});
   }
 
   if (routeName === 'GET /api/copilot/hotwords') {

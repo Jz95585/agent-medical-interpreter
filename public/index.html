@@ -214,13 +214,31 @@
             <div id="copilotTermList" class="copilotTermList"><p class="empty">听到医学术语时将自动弹出中英对照与解释。</p></div>
           </div>
         </div>
+        <div class="copilotVisualSec">
+          <div class="copilotSecHead">
+            <h4>3. 三方共享临床配图（随对话自动唤起 · 点击放大共享查看）</h4>
+            <button id="copilotVisualBrowseBtn" class="ghost" type="button">🖼️ 手动检索图库</button>
+          </div>
+          <div id="copilotVisualList" class="vaStrip"><p class="empty">对话涉及解剖结构、检查操作或影像时，将自动弹出对应人卫教材配图供医/患/译三方共同查看。</p></div>
+        </div>
       </div>
     </div>
     <div class="chatHeads">
       <div class="colHead"><img class="avatar" id="doctorAvatar" src="av_doctor.svg" alt="医生头像"><span id="doctorRoleLabel">医生</span> · <span id="doctorLangLabel">中文</span></div>
       <div class="colHead"><img class="avatar" src="av_interpreter.svg" alt="口译员头像"><span id="personaLabel">职业医疗口译员</span> · <span id="langPair"></span></div>
       <div class="colHead"><img class="avatar" src="av_patient.svg" alt="患者头像"><span>患者</span> · <span id="patientLangLabel">英文</span></div>
+      <button id="visualBrowseBtn" class="ghost autoSpeakBtn" type="button" title="打开三方共享教材配图视图或手动检索 79 张临床教学图">🖼️ 共享图鉴</button>
       <button id="autoSpeakBtn" class="ghost autoSpeakBtn" type="button" title="开启后新消息按序自动朗读；手动模式用每条消息的 🔊 按钮">🔊 自动播放：关</button>
+    </div>
+    <div id="visualAidDock" class="vaDock" hidden>
+      <div class="vaDockHead">
+        <span class="vaDockTitle">🖼️ 三方共享临床图鉴 <span class="vaBadge">医 / 患 / 译同步查看</span></span>
+        <div class="vaDockActions">
+          <button id="vaSearchOpenBtn" class="ghost" type="button">🔍 查图</button>
+          <button id="vaHideBtn" class="ghost" type="button">收起</button>
+        </div>
+      </div>
+      <div id="visualAidStrip" class="vaStrip"></div>
     </div>
     <div class="chatBody" id="chatCol"></div>
     <div id="alertBox" class="alertBox" hidden></div>
@@ -337,6 +355,57 @@
   </aside>
 </main>
 
-<script src="app.js?v=20261127a"></script>
+<!-- 三方共享医学配图大图灯箱（医/患/译同步查看 + 全库手动查图） -->
+<div id="visualModal" class="vmBackdrop" hidden role="dialog" aria-modal="true" aria-label="三方共享医学配图视图">
+  <div class="vmBox">
+    <div class="vmHead">
+      <div>
+        <div class="vmTitleRow">
+          <h3 id="vmTitle">三方共享医学配图视图</h3>
+          <span id="vmCatBadge" class="vaBadge"></span>
+        </div>
+        <div id="vmEnTitle" class="vmSub"></div>
+      </div>
+      <div class="vmHeadBtns">
+        <button id="vmPrevBtn" class="ghost" type="button" title="上一张">← 上一张</button>
+        <span id="vmCounter" class="vmCounter">0 / 0</span>
+        <button id="vmNextBtn" class="ghost" type="button" title="下一张">下一张 →</button>
+        <button id="vmCloseBtn" class="ghost" type="button" title="关闭（Esc）">✕ 关闭</button>
+      </div>
+    </div>
+    <div class="vmSearchBar">
+      <input id="vmSearchInput" type="text" placeholder="手动检索全库 79 张人卫教材配图（如：肾结石、心电图、膝关节、甲状腺、食管、脑MRI）…">
+      <button id="vmSearchBtn" class="primary" type="button">搜索配图</button>
+    </div>
+    <div id="vmBody" class="vmGrid">
+      <div class="vmImgWrap">
+        <img id="vmImg" src="" alt="医学教学配图">
+        <div id="vmSource" class="vmSource"></div>
+      </div>
+      <div class="vmInfo">
+        <div class="vmBlock">
+          <div class="vmBlockTitle">🩺 面向患者通俗解说（中文）</div>
+          <p id="vmExplainZh"></p>
+        </div>
+        <div class="vmBlock">
+          <div class="vmBlockTitle">🌐 Patient-Friendly Explanation (English)</div>
+          <p id="vmExplainEn"></p>
+        </div>
+        <div class="vmBlock vmTipBlock">
+          <div class="vmBlockTitle">🎙 口译员双语表达提示</div>
+          <p id="vmInterpTip"></p>
+        </div>
+        <div class="vmBlock">
+          <div class="vmBlockTitle">📖 画面医学要点与关键词</div>
+          <p id="vmDesc"></p>
+          <div id="vmKeywords" class="briefTags"></div>
+        </div>
+      </div>
+    </div>
+    <div id="vmSearchResults" class="vaStrip vmResults" hidden></div>
+  </div>
+</div>
+
+<script src="app.js?v=20261214e"></script>
 </body>
 </html>

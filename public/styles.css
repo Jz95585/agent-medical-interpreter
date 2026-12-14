@@ -350,3 +350,49 @@ body {
   .chatStage { height: auto; }
   .chatBody { min-height: 40vh; max-height: 70vh; }
 }
+
+/* ─── 三方共享临床配图视图 & 大图灯箱 ─── */
+.vaDock { background: #f2f8fb; border: 1px solid #cce3ef; border-radius: 10px; padding: 8px 10px; margin: 0 0 8px; }
+.vaDockHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+.vaDockTitle { font-size: 13px; font-weight: 600; color: #0f4c6c; display: inline-flex; align-items: center; gap: 6px; }
+.vaDockActions { display: inline-flex; gap: 6px; }
+.vaBadge { font-size: 11px; font-weight: 500; background: #dff2fb; color: #0b5d85; padding: 2px 7px; border-radius: 999px; border: 1px solid #b6dff2; }
+.vaStrip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; align-items: stretch; }
+.vaCard { flex: 0 0 220px; display: flex; gap: 8px; align-items: center; background: #fff; border: 1px solid #d7e6ef; border-radius: 8px; padding: 6px; cursor: pointer; text-align: left; transition: border-color .15s, box-shadow .15s; }
+.vaCard:hover { border-color: #2b82b5; box-shadow: 0 2px 8px rgba(15,76,108,.12); }
+.vaCard img { width: 58px; height: 58px; object-fit: cover; border-radius: 6px; flex-shrink: 0; background: #f4f7f9; border: 1px solid #e4edf2; }
+.vaCardMeta { min-width: 0; flex: 1; }
+.vaCardTitle { font-size: 12px; font-weight: 600; color: #1b2c38; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.vaCardSrc { font-size: 11px; color: #64748b; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vaInlineCard { margin: 6px auto; max-width: 540px; background: #f0f9ff; border: 1px solid #bae0f5; border-radius: 10px; padding: 8px 10px; display: flex; gap: 10px; align-items: center; cursor: pointer; transition: box-shadow .15s; }
+.vaInlineCard:hover { box-shadow: 0 2px 10px rgba(15,76,108,.15); }
+.vaInlineCard img { width: 76px; height: 64px; object-fit: cover; border-radius: 6px; flex-shrink: 0; border: 1px solid #cce3ef; background: #fff; }
+.vaInlineBody { min-width: 0; flex: 1; }
+.vaInlineHead { font-size: 11px; color: #0b5d85; font-weight: 600; margin-bottom: 2px; }
+.vaInlineTitle { font-size: 13px; font-weight: 600; color: #132836; }
+.vaInlineDesc { font-size: 12px; color: #475569; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.copilotVisualSec { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #d6e2ea; }
+
+.vmBackdrop { position: fixed; inset: 0; background: rgba(15, 23, 42, .62); z-index: 1200; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.vmBox { background: #fff; border-radius: 14px; width: min(1040px, 96vw); max-height: 92vh; overflow-y: auto; padding: 16px 18px; box-shadow: 0 20px 50px rgba(15,23,42,.35); display: flex; flex-direction: column; gap: 12px; }
+.vmHead { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid #e6edf2; padding-bottom: 10px; }
+.vmTitleRow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vmTitleRow h3 { margin: 0; font-size: 17px; color: #0f2a3c; }
+.vmSub { font-size: 12px; color: #64748b; margin-top: 2px; }
+.vmHeadBtns { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.vmCounter { font-size: 12px; color: #475569; padding: 0 4px; }
+.vmSearchBar { display: flex; gap: 8px; }
+.vmSearchBar input { flex: 1; padding: 7px 10px; border: 1px solid #cbd8e2; border-radius: 8px; font-size: 13px; }
+.vmGrid { display: grid; grid-template-columns: minmax(280px, 1.15fr) minmax(260px, 1fr); gap: 16px; align-items: start; }
+.vmImgWrap { background: #f8fbfd; border: 1px solid #dbe7ef; border-radius: 10px; padding: 10px; text-align: center; }
+.vmImgWrap img { max-width: 100%; max-height: 54vh; object-fit: contain; border-radius: 6px; background: #fff; }
+.vmSource { font-size: 12px; color: #475569; margin-top: 8px; text-align: left; }
+.vmInfo { display: flex; flex-direction: column; gap: 10px; }
+.vmBlock { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 9px 11px; }
+.vmBlock p { margin: 4px 0 0; font-size: 13px; line-height: 1.55; color: #1e293b; }
+.vmBlockTitle { font-size: 12px; font-weight: 700; color: #0f4c6c; }
+.vmTipBlock { background: #fffbeb; border-color: #fde68a; }
+.vmResults { border-top: 1px solid #e6edf2; padding-top: 10px; }
+@media (max-width: 780px) {
+  .vmGrid { grid-template-columns: 1fr; }
+}
