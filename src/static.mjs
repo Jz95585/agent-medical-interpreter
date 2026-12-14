@@ -11,18 +11,26 @@ const mimeTypes = {
   svg: 'image/svg+xml',
   png: 'image/png',
   jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
   ico: 'image/x-icon',
   woff2: 'font/woff2',
 };
 
 function publicAssets(dir) {
   const map = new Map();
-  if (fs.existsSync(dir)) {
-    for (const name of fs.readdirSync(dir)) {
-      const full = path.join(dir, name);
-      if (fs.statSync(full).isFile()) map.set('/' + name, name);
+  const walk = (absDir, relPrefix) => {
+    if (!fs.existsSync(absDir)) return;
+    for (const name of fs.readdirSync(absDir)) {
+      if (name.startsWith('.')) continue;
+      const full = path.join(absDir, name);
+      const stat = fs.statSync(full);
+      const rel = relPrefix ? `${relPrefix}/${name}` : name;
+      if (stat.isFile()) map.set('/' + rel, rel);
+      else if (stat.isDirectory()) walk(full, rel);
     }
-  }
+  };
+  walk(dir, '');
   map.set('/', 'index.html');
   return map;
 }

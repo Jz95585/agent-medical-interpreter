@@ -11,6 +11,7 @@ import {matchTerms, correctMedicalText, getHotwords, glossarySize, glossaryStats
 import * as msd from './msd.mjs';
 import {searchEthics, listEthics, ethicsSources} from './ethics.mjs';
 import {searchTextbooks, textbookStats} from './textbook-kb.mjs';
+import {searchImages, listImages, imageKbStats} from './image-kb.mjs';
 import {recordLessons, lessonsPromptBlock} from './lessons.mjs';
 import {listScripts, getScript, favoriteScript, drawScript} from './script-library.mjs';
 import {DOCTOR_STYLES, DOCTOR_TAGS, SP_PRESETS} from './personas.mjs';
@@ -1097,6 +1098,23 @@ async function route(request, env) {
     const limit = Math.max(1, Math.min(10, Number(url.searchParams.get('limit')) || 3));
     if (!q) return json(textbookStats());
     const items = searchTextbooks(q, {dept, topN: limit});
+    return json({query: q, count: items.length, items});
+  }
+
+  if (routeName === 'GET /api/kb/images') {
+    const q = (url.searchParams.get('q') || '').trim();
+    const dept = (url.searchParams.get('dept') || '').trim();
+    const category = (url.searchParams.get('category') || '').trim();
+    const limit = Math.max(1, Math.min(12, Number(url.searchParams.get('limit')) || 3));
+    if (!q && !category && !dept) {
+      return json({...imageKbStats(), images: listImages()});
+    }
+    if (!q) {
+      const items = listImages({category, dept});
+      return json({category, dept, count: items.length, items});
+    }
+    const exclude = (url.searchParams.get('exclude') || '').split(',').map(s => s.trim()).filter(Boolean);
+    const items = searchImages(q, {dept, limit, excludeIds: exclude});
     return json({query: q, count: items.length, items});
   }
 
