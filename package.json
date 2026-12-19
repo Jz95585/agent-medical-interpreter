@@ -9,6 +9,7 @@
     "coverage": "node scripts/coverage.mjs",
     "model-compare": "node scripts/model-compare.mjs",
     "asr:download": "python scripts/download-asr-model.py",
+    "tts:download": "python scripts/download-tts-model.py",
     "asr:start": "python scripts/local-asr.py"
   },
   "engines": {

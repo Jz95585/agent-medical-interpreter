@@ -3,7 +3,6 @@
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-const LANG_TTS = {'中文': 'zh-CN', '英文': 'en-US', '日文': 'ja-JP', '法语': 'fr-FR', '西班牙语': 'es-ES', '韩文': 'ko-KR'};
 const state = {
   config: null,
   mode: 'auto',
@@ -28,6 +27,7 @@ const state = {
   visualAids: [],     // 当前对话三方共享教材配图列表（去重保序）
   visualModalIdx: 0,  // 大图共享灯箱当前索引
   askMode: 'qa',      // 右栏 AI 助手模式：qa（演练答疑）| assess（患者隐私预评估）
+  ttsProfile: {patientGender: '', patientCountry: ''}, // 当前演练锁定的真实患者性别与国籍（防止随机人设音色/口音错乱）
 };
 
 // ─── 初始化 ───
@@ -152,15 +152,10 @@ async function init() {
 
   $('#randomBtn').onclick = randomPatient;
 
-  // 朗读设置
-  if ('speechSynthesis' in window) {
-    loadVoices();
-    speechSynthesis.onvoiceschanged = loadVoices;
-    $('#voiceZh').onchange = () => { state.ttsVoices.zh = $('#voiceZh').value; localStorage.setItem('ami_voice_zh', state.ttsVoices.zh); };
-    $('#voiceEn').onchange = () => { state.ttsVoices.en = $('#voiceEn').value; localStorage.setItem('ami_voice_en', state.ttsVoices.en); };
-    $('#testZh').onclick = () => speak('您好，我是医疗口译智能体的中文朗读测试，请留意这条语音是否有情感色彩。', '中文');
-    $('#testEn').onclick = () => speak('Hello, this is the English voice test of the medical interpreter demo. I have been having a terrible headache since this morning.', '英文');
-  }
+  // 全神经语音试听按钮（已移除浏览器 speechSynthesis 机械链路）
+  $('#testZh').onclick = () => { unlockAudio(); speak('您好，我是今天接诊的张医生，请问您昨晚的疼痛有没有伴随发烧或血尿？', '中文', 'doctor', '男', '中国'); };
+  $('#testEnUk').onclick = () => { unlockAudio(); speak('Good morning, doctor. I have been rather worried about this persistent ache in my chest since Tuesday.', '英文', 'patient', '男', '英国'); };
+  $('#testEnUs').onclick = () => { unlockAudio(); speak('Good morning, doctor. I have been feeling pretty worried about this dull ache in my lower back since yesterday.', '英文', 'patient', '女', '美国'); };
   $('#personaSeg').addEventListener('click', (e) => {
     const btn = e.target.closest('.segBtn');
     if (!btn) return;
@@ -359,7 +354,8 @@ async function init() {
   asBtn.onclick = () => {
     state.autoSpeak = !state.autoSpeak;
     localStorage.setItem('ami_autospeak', state.autoSpeak ? '1' : '0');
-    if (!state.autoSpeak) { speakQueueGen++; stopSpeakAll(); } // 关闭即停止当前朗读并清空队列
+    if (state.autoSpeak) unlockAudio();
+    if (!state.autoSpeak) { speakQueueGen++; stopSpeakAll(); } // 关闭即停止当前朗读并清空预取队列
     renderAutoSpeak();
   };
 
@@ -503,6 +499,7 @@ function collectParams() {
 // ─── 通用 UI ───
 function clearCols() {
   $('#chatCol').innerHTML = '';
+  state.ttsProfile = {patientGender: '', patientCountry: ''};
   speakQueueGen++; // 清场停止自动播放队列与当前朗读
   stopSpeakAll();
   clearAlert();
@@ -596,6 +593,8 @@ function bubble(colId, tagText, text, extraClass = '', lang = '', dir = '', role
     $('#askInput').focus();
   };
   main.appendChild(askBtn);
+  const snapGender = role === 'patient' ? resolvePatientGenderForTts() : '';
+  const snapCountry = role === 'patient' ? resolvePatientCountryForTts() : '';
   if (lang) {
     const btn = document.createElement('button');
     btn.className = 'speakBtn';
@@ -603,9 +602,10 @@ function bubble(colId, tagText, text, extraClass = '', lang = '', dir = '', role
     btn.title = '朗读本条';
     btn.onclick = (e) => {
       e.stopPropagation();
+      unlockAudio();
       speakQueueGen++; // 手动播放打断自动播放队列
       stopSpeakAll();
-      speak(text, lang, role, role === 'patient' ? $('#gender').value : '');
+      speak(text, lang, role, snapGender, snapCountry);
     };
     main.appendChild(btn);
   }
@@ -613,195 +613,219 @@ function bubble(colId, tagText, text, extraClass = '', lang = '', dir = '', role
   $('#chatCol').scrollTop = 1e9;
   typeWriter(body, text);
   updateChatMask();
-  if (lang && state.autoSpeak && shouldAutoRead(role)) enqueueSpeak(text, lang, role, role === 'patient' ? $('#gender').value : '');
+  if (lang && state.autoSpeak && shouldAutoRead(role)) enqueueSpeak(text, lang, role, snapGender, snapCountry);
   return div;
 }
 
-// 文本转语音：浏览器 speechSynthesis（Edge 可调用微软在线自然语音，效果远超本地 SAPI）
-// 音色选择持久化在 localStorage；自动优选带 Online/Natural/Neural 的自然音色
-state.ttsVoices = {
-  zh: localStorage.getItem('ami_voice_zh') || '',
-  en: localStorage.getItem('ami_voice_en') || '',
-};
-
-function loadVoices() {
-  if (!('speechSynthesis' in window)) return;
-  const voices = speechSynthesis.getVoices();
-  if (!voices.length) return;
-  // 中文音色分层：zh-CN（普通话）优先；zh-HK（粤语）等其他变体单独标注，避免默认选中粤语
-  const isMandarin = (v) => /^zh([_-]cn)?$/i.test(v.lang);
-  const zhCn = voices.filter(v => isMandarin(v));
-  const zhOther = voices.filter(v => /^zh/i.test(v.lang) && !isMandarin(v));
-  const zh = [...zhCn, ...zhOther];
-  const en = voices.filter(v => /^en/i.test(v.lang));
-  const mark = (v) => /online|natural|neural/i.test(v.name) ? ' ★' : (!isMandarin(v) ? '（非普通话）' : '');
-  const zhSel = $('#voiceZh'), enSel = $('#voiceEn');
-  zhSel.innerHTML = zh.length ? zh.map(v => `<option value="${v.name}">${v.name}${mark(v)}</option>`).join('') : '<option value="">（无中文语音）</option>';
-  enSel.innerHTML = en.length ? en.map(v => `<option value="${v.name}">${v.name}${mark(v)}</option>`).join('') : '<option value="">（无英文语音）</option>';
-  if (state.ttsVoices.zh && zh.some(v => v.name === state.ttsVoices.zh)) zhSel.value = state.ttsVoices.zh;
-  else if (zhCn.length) zhSel.value = zhCn[0].name; // 默认锁定普通话音色
-  if (state.ttsVoices.en && en.some(v => v.name === state.ttsVoices.en)) enSel.value = state.ttsVoices.en;
-  const noCn = !zhCn.length && zhOther.length;
-  $('#voiceHint').textContent = noCn
-    ? '警告：未检测到中文普通话（zh-CN）音色，当前只有粤语等非普通话中文音色，朗读会带方言口音。请在系统设置 → 时间和语言 → 语音 中添加中文普通话语音包。'
-    : (en.length
-      ? (en.some(v => /online|natural|neural/i.test(v.name)) ? '已检测到在线自然音色（★），选中它朗读效果最好。' : '提示：在 Edge 中打开本页可使用微软在线自然音色（★）。')
-      : '未检测到英文语音：请改用 Edge 打开本页，或在 Windows 设置 → 时间和语言 → 语音 中添加英文语音包。');
+// ─── 全神经语音播放管线（服务端流式合成 + 前端并行预取队列，彻底移除浏览器 speechSynthesis 机械链路）───
+function resolvePatientGenderForTts() {
+  if (state.ttsProfile?.patientGender) return state.ttsProfile.patientGender;
+  const v = ($('#gender')?.value || '').trim();
+  return (v === '男' || v === '女') ? v : '';
 }
 
-function pickVoice(langName) {
-  const voices = speechSynthesis.getVoices();
-  const isZh = langName === '中文';
-  // 中文优先取普通话（zh-CN）；没有普通话音色时才回退其他中文变体（如粤语 zh-HK）
-  const list = isZh
-    ? (() => {
-        const cn = voices.filter(v => /^zh([_-]cn)?$/i.test(v.lang));
-        return cn.length ? cn : voices.filter(v => /^zh/i.test(v.lang));
-      })()
-    : voices.filter(v => /^en/i.test(v.lang));
-  if (!list.length) return null;
-  const saved = isZh ? state.ttsVoices.zh : state.ttsVoices.en;
-  return list.find(v => v.name === saved)
-    || list.find(v => /online|natural|neural/i.test(v.name))
-    || (isZh ? list.find(v => /xiaoxiao|晓晓/i.test(v.name)) : null)
-    || list[0];
+function resolvePatientCountryForTts() {
+  if (state.ttsProfile?.patientCountry) return state.ttsProfile.patientCountry;
+  const v = ($('#country')?.value || '').trim();
+  return (v && v !== '随机') ? v : '';
 }
 
-// ─── TTS 速效优化：分句停顿 + 角色韵律 + 医疗数字/单位口语化 ───
-const NUM_EN = ['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen'];
-const NUM_TENS = ['','','twenty','thirty','forty','fifty','sixty','seventy','eighty','ninety'];
-function numToEn(n) {
-  if (n < 20) return NUM_EN[n];
-  if (n < 100) { const t = Math.floor(n / 10), r = n % 10; return NUM_TENS[t] + (r ? '-' + NUM_EN[r] : ''); }
-  if (n < 1000) { const h = Math.floor(n / 100), r = n % 100; return NUM_EN[h] + ' hundred' + (r ? ' ' + numToEn(r) : ''); }
-  if (n <= 9999) { const k = Math.floor(n / 1000), r = n % 1000; return numToEn(k) + ' thousand' + (r ? (r < 100 ? ' and ' : ' ') + numToEn(r) : ''); }
-  return String(n);
-}
-// 医疗缩写展开（朗读层做，不动对话文本）
-const UNIT_EN = {mg: 'milligrams', ml: 'milliliters', μg: 'micrograms', mcg: 'micrograms', mmHg: 'millimeters of mercury', bpm: 'beats per minute', IU: 'international units', '°C': 'degrees Celsius'};
-const UNIT_ZH = {mg: '毫克', ml: '毫升', μg: '微克', mcg: '微克', mmHg: '毫米汞柱', bpm: '每分钟心跳', IU: '国际单位', '°C': '摄氏度'};
-function normalizeSpeech(text, isZh) {
-  const units = isZh ? UNIT_ZH : UNIT_EN;
-  let t = text.replace(/(\d+(?:\.\d+)?)\s*(mg|ml|μg|mcg|mmHg|bpm|IU|°C)\b/gi, (m, num, unit) => {
-    const key = Object.keys(units).find(k => k.toLowerCase() === unit.toLowerCase());
-    if (!key) return m;
-    const n = isZh ? num : (/^\d+$/.test(num) && Number(num) <= 9999 ? numToEn(Number(num)) : num);
-    return n + ' ' + units[key];
-  });
-  if (!isZh) {
-    t = t.replace(/(\d+)\.(\d+)/g, (m, a, b) => `${numToEn(Number(a))} point ${b.split('').map(d => NUM_EN[+d]).join(' ')}`);
-    t = t.replace(/(\d+)/g, m => Number(m) <= 9999 ? numToEn(Number(m)) : m);
-  }
-  return t;
+function lockTtsProfileFromPatient(info) {
+  if (!info) return;
+  state.ttsProfile = {
+    patientGender: info.gender || state.ttsProfile?.patientGender || '',
+    patientCountry: info.country || state.ttsProfile?.patientCountry || '',
+  };
 }
 
-// 按句级标点切分（保留标点），句间由播放器插入自然停顿——避免长文本一口气匀速念完的机械感
-function splitClauses(text) {
-  return text.match(/\S[^。！？；!?;]*[。！？；!?;]?/g) || [text];
+// 在用户点击“开始演练/试听”时解锁浏览器音频自动播放权限，防止首句等待 LLM 后被拦截
+let audioUnlocked = false;
+function unlockAudio() {
+  if (audioUnlocked) return;
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (Ctx) {
+      const ctx = new Ctx();
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const buf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+      setTimeout(() => { try { ctx.close(); } catch {} }, 200);
+    }
+    audioUnlocked = true;
+  } catch { /* ignore */ }
 }
 
-let speakToken = 0, speakTimer = null, speakAudio = null, speakAbort = null;
-let speakQueue = Promise.resolve(), speakQueueGen = 0; // 自动播放队列；手动播放/清场时代数+1 使挂起任务失效
+let speakToken = 0, speakAudio = null, speakAudioUrl = '', speakAbort = null;
+let speakQueueGen = 0; // 自动播放代数；手动播放/清场/关闭开关时递增，立即作废所有挂起与预取任务
+const ttsPendingQueue = []; // 待播队列：{gen, text, lang, role, gender, country, abort, fetchPromise, resolvedUrl}
+let ttsPrefetchActive = 0;
+let ttsLoopRunning = false;
+const MAX_TTS_PREFETCH = 2; // 最多同时预取 2 句，消除句间等待且避免触发并发限流
 
-// 停止当前所有朗读
+function revokeSpeakUrl(url) {
+  if (!url) return;
+  try { URL.revokeObjectURL(url); } catch {}
+}
+
+// 停止当前所有朗读并清理预取队列
 function stopSpeakAll() {
-  if ('speechSynthesis' in window) speechSynthesis.cancel();
-  clearTimeout(speakTimer);
-  if (speakAudio) { speakAudio.pause(); speakAudio = null; }
+  if (speakAbort) { try { speakAbort.abort(); } catch {} speakAbort = null; }
+  if (speakAudio) {
+    try { speakAudio.onended = null; speakAudio.onerror = null; speakAudio.pause(); } catch {}
+    speakAudio = null;
+  }
+  revokeSpeakUrl(speakAudioUrl);
+  speakAudioUrl = '';
+  while (ttsPendingQueue.length) {
+    const item = ttsPendingQueue.shift();
+    if (item.abort) { try { item.abort.abort(); } catch {} }
+    if (item.resolvedUrl) revokeSpeakUrl(item.resolvedUrl);
+  }
 }
 
-// 自动播放：消息入队，播完一条再下一条；手动播放或关闭开关会让队列代数过期而跳过
-function enqueueSpeak(text, lang, role, gender) {
-  const gen = speakQueueGen;
-  speakQueue = speakQueue.then(async () => {
-    if (!state.autoSpeak || gen !== speakQueueGen) return;
-    await speak(text, lang, role, gender);
-  }).catch(() => {});
+async function fetchTtsAudioUrl({text, lang, role, gender, country}, signal) {
+  const resp = await fetch('/api/tts', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({text, lang, role, gender, country}),
+    signal,
+  });
+  if (!resp.ok) throw new Error(await respError(resp));
+  const blob = await resp.blob();
+  return URL.createObjectURL(blob);
 }
 
-// 自动播放资格：模式1 三个角色全读；模式3 读医患原话（译员是用户自己）；模式2 只读患者
+function playBlobUrl(url, token) {
+  return new Promise(resolve => {
+    if (token !== speakToken || !url) { revokeSpeakUrl(url); resolve(); return; }
+    if (speakAudio) {
+      try { speakAudio.onended = null; speakAudio.onerror = null; speakAudio.pause(); } catch {}
+    }
+    revokeSpeakUrl(speakAudioUrl);
+    const audio = new Audio(url);
+    speakAudio = audio;
+    speakAudioUrl = url;
+    const finish = () => {
+      if (speakAudio === audio) { speakAudio = null; speakAudioUrl = ''; }
+      revokeSpeakUrl(url);
+      resolve();
+    };
+    audio.onended = finish;
+    audio.onerror = finish;
+    audio.play().catch(err => {
+      if (token === speakToken) setStatus('浏览器拦截了自动播放，请点击任意消息旁的 🔊 触发播放：' + err.message);
+      finish();
+    });
+  });
+}
+
+// 驱动后台并行预取：队列中紧邻的前 2 句提前发起 /api/tts 合成，播完当前句立即衔接下一句
+function pumpTtsPrefetch() {
+  if (ttsPrefetchActive >= MAX_TTS_PREFETCH) return;
+  for (const item of ttsPendingQueue) {
+    if (ttsPrefetchActive >= MAX_TTS_PREFETCH) break;
+    if (item.fetchPromise || item.gen !== speakQueueGen) continue;
+    item.abort = new AbortController();
+    ttsPrefetchActive++;
+    item.fetchPromise = fetchTtsAudioUrl(item, item.abort.signal)
+      .then(url => {
+        if (item.gen !== speakQueueGen) { revokeSpeakUrl(url); return ''; }
+        item.resolvedUrl = url;
+        return url;
+      })
+      .catch(e => {
+        if (e?.name !== 'AbortError' && item.gen === speakQueueGen) {
+          setStatus('神经语音合成暂不可用：' + e.message);
+        }
+        return '';
+      })
+      .finally(() => {
+        ttsPrefetchActive--;
+        pumpTtsPrefetch();
+      });
+  }
+}
+
+async function runTtsQueueLoop() {
+  if (ttsLoopRunning) return;
+  ttsLoopRunning = true;
+  try {
+    while (ttsPendingQueue.length) {
+      pumpTtsPrefetch();
+      const item = ttsPendingQueue.shift();
+      if (!item || !state.autoSpeak || item.gen !== speakQueueGen) {
+        if (item?.abort) { try { item.abort.abort(); } catch {} }
+        if (item?.resolvedUrl) revokeSpeakUrl(item.resolvedUrl);
+        continue;
+      }
+      if (!item.fetchPromise) {
+        item.abort = new AbortController();
+        item.fetchPromise = fetchTtsAudioUrl(item, item.abort.signal).catch(e => {
+          if (e?.name !== 'AbortError' && item.gen === speakQueueGen) setStatus('神经语音合成暂不可用：' + e.message);
+          return '';
+        });
+      }
+      // 立刻触发下一句预取，与当前句的等待/播放完全重叠
+      pumpTtsPrefetch();
+      const url = await item.fetchPromise;
+      item.resolvedUrl = '';
+      if (!url || !state.autoSpeak || item.gen !== speakQueueGen) {
+        revokeSpeakUrl(url);
+        continue;
+      }
+      speakToken++;
+      await playBlobUrl(url, speakToken);
+    }
+  } finally {
+    ttsLoopRunning = false;
+  }
+}
+
+// 自动播放入队：立刻开始后台预取，按序无缝播放
+function enqueueSpeak(text, lang, role, gender, country) {
+  ttsPendingQueue.push({
+    gen: speakQueueGen,
+    text,
+    lang,
+    role,
+    gender: gender || '',
+    country: country || '',
+    abort: null,
+    fetchPromise: null,
+    resolvedUrl: '',
+  });
+  pumpTtsPrefetch();
+  runTtsQueueLoop();
+}
+
+// 自动播放资格：模式1 全部角色（含诊前前台）；模式3 读医患/前台原话（译员是用户自己）；模式2 只读患者
 function shouldAutoRead(role) {
   if (role === 'patient') return true;
   if (role === 'interpreter') return state.mode === 'auto';
-  if (role === 'doctor') return state.mode !== 'm2';
+  if (role === 'doctor' || role === 'receptionist') return state.mode !== 'm2';
   return false;
 }
 
-// 立即朗读（手动点击或队列内部调用），返回播放完成的 Promise；可被下一次 speak 打断
-async function speak(text, lang, role, gender) {
-  if (!('speechSynthesis' in window)) { setStatus('当前浏览器不支持语音合成'); return; }
-  speechSynthesis.cancel();
-  clearTimeout(speakTimer);
+// 立即朗读（手动点击 🔊 或试听按钮），直连服务端全神经语音，绝不回退浏览器机械合成
+async function speak(text, lang, role = 'doctor', gender = '', country = '') {
+  stopSpeakAll();
   speakToken++;
   const token = speakToken;
-  if (['中文', '英文', '英语', '日文', '韩文'].includes(lang)) {
-    try {
-      if (speakAudio) { speakAudio.pause(); speakAudio = null; }
-      if (speakAbort) speakAbort.abort();
-      speakAbort = new AbortController();
-      const resp = await fetch('/api/tts', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({text, lang, role, gender}),
-        signal: speakAbort.signal,
-      });
-      if (!resp.ok) throw new Error(await respError(resp));
-      const blob = await resp.blob();
-      if (token !== speakToken) return; // 已被新的朗读打断
-      const audio = new Audio(URL.createObjectURL(blob));
-      speakAudio = audio;
-      await audio.play();
-      await new Promise(res => { audio.onended = res; audio.onerror = res; });
-      return;
-    } catch (e) {
-      if (e.name === 'AbortError') return;
-      if (token !== speakToken) return;
-      setStatus('服务端朗读失败，回退浏览器合成：' + e.message);
-    }
+  try {
+    speakAbort = new AbortController();
+    const url = await fetchTtsAudioUrl({text, lang, role, gender, country}, speakAbort.signal);
+    if (token !== speakToken) { revokeSpeakUrl(url); return; }
+    await playBlobUrl(url, token);
+  } catch (e) {
+    if (e?.name === 'AbortError' || token !== speakToken) return;
+    setStatus('神经语音合成失败：' + e.message);
   }
-  await browserSpeak(text, lang, role);
 }
 
-// 浏览器合成回退：角色韵律 + 数字口语化；返回朗读完成的 Promise
-function browserSpeak(text, lang, role) {
-  const token = speakToken;
-  const isZh = lang === '中文';
-  const voice = pickVoice(lang);
-  // 中文回退朗读时若只找到非普通话音色（如粤语 zh-HK），明确提示用户
-  if (isZh && voice && !/^zh([_-]cn)?$/i.test(voice.lang)) {
-    setStatus('提示：未找到中文普通话（zh-CN）音色，当前使用「' + voice.name + '」（可能是粤语发音）。建议在系统语音设置中添加普通话语音包。');
-  }
-  const personality = $('#personality')?.value || '平和';
-  let rate = 0.95, pitch = 1;
-  if (role === 'doctor') { rate = 0.9; pitch = 0.95; }
-  else if (role === 'patient') {
-    rate = personality === '急躁' ? 1.08 : personality === '焦虑' ? 1.02 : 0.98;
-    pitch = personality === '焦虑' ? 1.1 : personality === '开朗' ? 1.05 : 1;
-  }
-  const normalized = normalizeSpeech(text, isZh);
-  const speakOne = (t) => new Promise(resolve => {
-    const u = new SpeechSynthesisUtterance(t);
-    u.lang = voice?.lang || LANG_TTS[lang] || (isZh ? 'zh-CN' : 'en-US');
-    if (voice) u.voice = voice;
-    u.rate = rate;
-    u.pitch = pitch;
-    u.onend = resolve;
-    u.onerror = resolve;
-    speechSynthesis.speak(u);
-  });
-  // 在线自然音色自带气口与语调，整句合成避免与人工分句停顿叠加造成异常断句；
-  // 本地机械引擎（如 SAPI）才需要分句 + 气口改善听感
-  const natural = voice && /online|natural|neural/i.test(voice.name);
-  if (natural) return speakOne(normalized);
-  const parts = splitClauses(normalized);
-  return (async () => {
-    let i = 0;
-    while (i < parts.length) {
-      if (token !== speakToken) return;
-      await speakOne(parts[i++]);
-      if (i < parts.length) await new Promise(r => { speakTimer = setTimeout(r, isZh ? 180 : 140); });
-    }
-  })();
-}
+
 
 function setStatus(text) { $('#statusLine').textContent = text; }
 
@@ -903,6 +927,7 @@ function handleAutoEvent(ev) {
     switch (ev.type) {
     case 'status': setStatus(ev.label); break;
     case 'info': {
+      lockTtsProfileFromPatient(ev.patientInfo);
       const dl = $('#doctorLanguage').value || '中文';
       const pl = ev.patientInfo.language;
       setStatus(`患者：${ev.patientInfo.name}（${ev.patientInfo.age}岁 · ${ev.patientInfo.country} · ${ev.patientInfo.personality}）${ev.noInterpreter ? ' · 医患同语种，已自动屏蔽口译员直接对话' : ''}`);
@@ -973,6 +998,7 @@ async function startDrill() {
   const data = await resp.json();
   if (!resp.ok) { const m = friendlyError(data.error || ('HTTP ' + resp.status)); setStatus('出错：' + m); showAlert('出错：' + m); return; }
   state.sessionId = data.sessionId;
+  lockTtsProfileFromPatient(data.patientInfo);
   state.drillLangs = {doctorLanguage: data.settings.doctorLanguage, patientLanguage: data.settings.patientLanguage};
   $('#doctorLangLabel').textContent = data.settings.doctorLanguage;
   $('#patientLangLabel').textContent = data.settings.patientLanguage;
@@ -1242,6 +1268,7 @@ async function startM2() {
   $('#patientLangLabel').textContent = data.settings.patientLanguage;
   $('#doctorLangLabel').textContent = '中文';
   $('#langPair').textContent = `中文 ↔ ${data.settings.patientLanguage}`;
+  lockTtsProfileFromPatient(data.patientInfo);
   setStatus(`患者：${data.patientInfo.name}（${data.patientInfo.age}岁 · ${data.patientInfo.country} · ${data.patientInfo.personality}）· 评分量规【医护英语沟通】满分 100`);
   $('#inputHintM2').textContent = `请你以医生身份先开口（${data.settings.patientLanguage}）：${data.openingGuide}`;
   $('#inputBoxM2').hidden = false;
@@ -2406,6 +2433,7 @@ async function confirmCustomPrompts() {
 
 $('#startBtn').onclick = async () => {
   if (state.mode === 'library') return; // 剧本研练不走演练启动
+  unlockAudio();
   if (!(await confirmCustomPrompts())) {
     setStatus('已取消：请先补全占位符，或点击「恢复默认提示词」。');
     return;

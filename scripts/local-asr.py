@@ -16,6 +16,7 @@ import json
 import os
 import re
 import sys
+import threading
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -375,6 +376,64 @@ def clean_text(raw: str) -> str:
 
 RECOGNIZER = None
 CORRECTOR = None
+KOKORO_DIR = os.environ.get("TTS_MODEL_DIR") or os.path.join(MODELS_DIR, "kokoro-int8-multi-lang-v1_0")
+KOKORO_ENGINES: dict[str, object] = {}
+KOKORO_LOCK = threading.Lock()
+
+
+def is_kokoro_ready() -> bool:
+    req = ["model.int8.onnx", "voices.bin", "tokens.txt", "lexicon-us-en.txt", "lexicon-gb-en.txt", "lexicon-zh.txt"]
+    return all(os.path.exists(os.path.join(KOKORO_DIR, f)) for f in req) and os.path.isdir(os.path.join(KOKORO_DIR, "espeak-ng-data"))
+
+
+def get_kokoro_engine(lang_key: str):
+    key = "en-gb" if lang_key == "en-gb" else "en-us"
+    if key in KOKORO_ENGINES:
+        return KOKORO_ENGINES[key]
+    with KOKORO_LOCK:
+        if key in KOKORO_ENGINES:
+            return KOKORO_ENGINES[key]
+        if not is_kokoro_ready():
+            return None
+        lex = (
+            f"{KOKORO_DIR}/lexicon-gb-en.txt,{KOKORO_DIR}/lexicon-us-en.txt,{KOKORO_DIR}/lexicon-zh.txt"
+            if key == "en-gb"
+            else f"{KOKORO_DIR}/lexicon-us-en.txt,{KOKORO_DIR}/lexicon-gb-en.txt,{KOKORO_DIR}/lexicon-zh.txt"
+        )
+        cfg = sherpa_onnx.OfflineTtsConfig(
+            model=sherpa_onnx.OfflineTtsModelConfig(
+                kokoro=sherpa_onnx.OfflineTtsKokoroModelConfig(
+                    model=os.path.join(KOKORO_DIR, "model.int8.onnx"),
+                    voices=os.path.join(KOKORO_DIR, "voices.bin"),
+                    tokens=os.path.join(KOKORO_DIR, "tokens.txt"),
+                    data_dir=os.path.join(KOKORO_DIR, "espeak-ng-data"),
+                    dict_dir=os.path.join(KOKORO_DIR, "dict"),
+                    lexicon=lex,
+                    lang=key,
+                ),
+                num_threads=NUM_THREADS,
+                provider="cpu",
+            ),
+            rule_fsts=f"{KOKORO_DIR}/phone-zh.fst,{KOKORO_DIR}/date-zh.fst,{KOKORO_DIR}/number-zh.fst",
+            max_num_sentences=1,
+        )
+        print(f"[tts] 正在按需加载本地离线 Kokoro-82M 模型（{key}）…", flush=True)
+        eng = sherpa_onnx.OfflineTts(cfg)
+        KOKORO_ENGINES[key] = eng
+        print(f"[tts] Kokoro-82M（{key}）就绪，speakers={eng.num_speakers}", flush=True)
+        return eng
+
+
+def encode_wav_pcm16(samples, sr: int) -> bytes:
+    arr = np.clip(np.asarray(samples, dtype=np.float32), -1.0, 1.0)
+    pcm = (arr * 32767.0).astype(np.int16).tobytes()
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(int(sr))
+        wf.writeframes(pcm)
+    return buf.getvalue()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -396,13 +455,49 @@ class Handler(BaseHTTPRequestHandler):
                 "engine": ACTIVE_ENGINE_TAG,
                 "engineName": ACTIVE_ENGINE,
                 "modelDir": MODEL_DIR,
+                "ttsReady": is_kokoro_ready(),
                 "lexiconSize": CORRECTOR.lexicon_size if CORRECTOR else 0,
                 "pinyinSize": len(CORRECTOR.pinyin_map) if CORRECTOR else 0,
             })
         return self._send_json({"error": "Not found"}, 404)
 
+    def _handle_tts(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > 256 * 1024:
+            return self._send_json({"error": "请求体无效"}, 400)
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+        except Exception:
+            return self._send_json({"error": "JSON 解析失败"}, 400)
+        text = str(body.get("text") or "").strip()
+        if not text:
+            return self._send_json({"error": "朗读内容为空"}, 400)
+        sid = int(body.get("sid") or 0)
+        lang_key = str(body.get("lang") or "en-us").strip().lower()
+        speed = float(body.get("speed") or 1.0)
+        speed = max(0.6, min(1.5, speed))
+        tts = get_kokoro_engine(lang_key)
+        if tts is None:
+            return self._send_json({"error": "本机 Kokoro TTS 模型尚未下载"}, 503)
+        try:
+            with KOKORO_LOCK:
+                aud = tts.generate(text[:1000], sid=sid, speed=speed)
+            if not aud.samples:
+                return self._send_json({"error": "Kokoro 合成返回空音频"}, 500)
+            wav_bytes = encode_wav_pcm16(aud.samples, aud.sample_rate)
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/wav")
+            self.send_header("Content-Length", str(len(wav_bytes)))
+            self.end_headers()
+            self.wfile.write(wav_bytes)
+        except Exception as e:
+            return self._send_json({"error": f"本地神经语音合成失败：{e}"}, 500)
+
     def do_POST(self):
-        if self.path.split("?")[0] != "/asr":
+        path_only = self.path.split("?")[0]
+        if path_only == "/tts":
+            return self._handle_tts()
+        if path_only != "/asr":
             return self._send_json({"error": "Not found"}, 404)
         length = int(self.headers.get("Content-Length") or 0)
         if length <= 44 or length > 10 * 1024 * 1024:

@@ -1058,10 +1058,17 @@ async function route(request, env) {
   }
 
   if (routeName === 'POST /api/tts') {
-    // 语音合成：中英日韩走 CosyVoice2，返回 mp3 二进制（法/西由前端回退浏览器合成）
+    // 全神经语音流式透传（硅基流动 CosyVoice2 stream=true + 英/美参考音色锁口音 + 本机 Kokoro-82M 离线兜底）
     const body = await request.json().catch(() => ({}));
-    const buf = await audio.tts(env, body);
-    return new Response(buf, {headers: {'Content-Type': 'audio/mpeg', 'Cache-Control': 'no-store'}});
+    const res = await audio.ttsStream(env, body, request.signal);
+    return new Response(res.body, {
+      headers: {
+        'Content-Type': res.contentType,
+        'Cache-Control': 'no-store',
+        'X-TTS-Engine': res.engine || '',
+        'X-TTS-Voice': res.voice || '',
+      },
+    });
   }
 
   if (routeName === 'POST /api/asr') {

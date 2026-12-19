@@ -121,16 +121,12 @@
     </details>
 
     <details class="grp">
-      <summary>朗读设置（推荐用 Edge 打开本页）</summary>
-      <label class="field">中文音色
-        <select id="voiceZh"></select>
-      </label>
-      <button id="testZh" class="ghost wfull" type="button">🔊 试听中文</button>
-      <label class="field">英文音色
-        <select id="voiceEn"></select>
-      </label>
-      <button id="testEn" class="ghost wfull" type="button">🔊 试听英文</button>
-      <p id="voiceHint" class="desc"></p>
+      <summary>语音播报设置（全神经拟真语音）</summary>
+      <p class="desc" style="margin:4px 0 8px;">已彻底移除浏览器机械合成。演练时由服务端流式神经语音按角色锁定音色：医生固定男声、前台/译员固定女声，患者按真实性别与国籍严格区分英音/美音。</p>
+      <button id="testZh" class="ghost wfull" type="button">🔊 试听中文（医生男声）</button>
+      <button id="testEnUk" class="ghost wfull" type="button" style="margin-top:6px;">🔊 试听英音（英国患者）</button>
+      <button id="testEnUs" class="ghost wfull" type="button" style="margin-top:6px;">🔊 试听美音（美国患者）</button>
+      <p id="voiceHint" class="desc" style="margin-top:6px;">自动播放开启时将后台预取下一句语音，消除轮次停顿。</p>
     </details>
 
     <label class="field">译员类型（对应不同评估量规）
@@ -411,6 +407,6 @@
   </div>
 </div>
 
-<script src="app.js?v=20261219a"></script>
+<script src="app.js?v=20261219b"></script>
 </body>
 </html>
