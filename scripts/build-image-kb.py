@@ -35,26 +35,42 @@ OUT_JSON = ROOT / "data" / "image-kb.json"
 OUT_IMG_DIR = ROOT / "public" / "kb-images"
 
 BOOKS = [
-    ("pmph_06", "06系统解剖学 第10版.pdf", 27),   # 近似 pdf->print 偏移，会动态校对
+    ("pmph_06", "06系统解剖学 第10版.pdf", 27),
     ("pmph_19", "19诊断学 第10版.pdf", 23),
     ("pmph_20", "20医学影像学 第9版.pdf", 24),
     ("pmph_21", "21内科学 第10版 .pdf", 31),
     ("pmph_22", "22外科学 第10版.pdf", 39),
+    ("pmph_23", "23妇产科学 第10版.pdf", 24),
+    ("pmph_24", "24儿科学 第10版.pdf", 22),
+    ("pmph_25", "25神经病学 第9版.pdf", 22),
+    ("pmph_27", "27传染病学 第10版.pdf", 22),
+    ("pmph_28", "28眼科学 第10版.pdf", 20),
+    ("pmph_29", "29耳鼻咽喉头颈外科学 第10版.pdf", 22),
+    ("pmph_30", "30口腔科学 第10版.pdf", 18),
+    ("pmph_31", "31皮肤性病学 第10版.pdf", 18),
+    ("pmph_35", "35中医学 第10版.pdf", 18),
+    ("pmph_44", "44康复医学 第7版.pdf", 18),
+    ("pmph_50", "50急诊与灾难医学 第4版.pdf", 18),
 ]
 
-# 高频临床主题桶：(桶名, 匹配正则, 最大入选配额)
+# 16 个高频临床主题桶：(桶名, 匹配正则, 最大入选配额)
 TOPIC_BUCKETS = [
-    ("泌尿与结石", re.compile(r"肾|输尿管|膀胱|尿路|泌尿|结石|前列腺", re.I), 8),
-    ("心血管与心电图", re.compile(r"心脏|心腔|冠状动脉|心传导|心电图|心房|心室|瓣膜|主动脉|血压|心肌梗死|房颤|心衰", re.I), 10),
-    ("呼吸系统", re.compile(r"气管|支气管|肺|哮喘|慢阻肺|肺气肿|胸膜|胸片|胸部.*X|胸部.*CT|纵隔", re.I), 9),
-    ("消化系统", re.compile(r"胃|十二指肠|肝|胆囊|胆管|胰腺|食管|结肠|直肠|阑尾|胃镜|肠镜|消化", re.I), 10),
-    ("神经与脑影像", re.compile(r"脑|大脑|小脑|脑干|脊髓|脑血管|脑神经|神经传导|脑.*MRI|脑.*CT|颅脑", re.I), 8),
-    ("骨骼与关节脊柱", re.compile(r"全身骨骼|脊柱|椎间盘|腰椎|颈椎|膝关节|髋关节|肩关节|关节|骨折|骨关节", re.I), 8),
-    ("体格检查与穿刺操作", re.compile(r"听诊|触诊|叩诊|体格检查|腹部.*分区|血压测量|穿刺|导尿|心肺复苏|气管插管|清创", re.I), 8),
-    ("内分泌与代谢", re.compile(r"甲状腺|甲状旁腺|胰岛|肾上腺|垂体|糖尿病|痛风", re.I), 5),
-    ("医学影像原理", re.compile(r"X\s*线|CT|MRI|磁共振|超声|造影|核医学|PET", re.I), 6),
-    ("五官眼耳鼻喉", re.compile(r"眼球|视网膜|耳|鼓膜|耳蜗|鼻腔|鼻窦|咽|喉|声带", re.I), 6),
-    ("妇产与生殖", re.compile(r"子宫|卵巢|输卵管|盆腔|乳房|乳腺|胎盘", re.I), 5),
+    ("泌尿与结石", re.compile(r"肾|输尿管|膀胱|尿路|泌尿|结石|前列腺|尿道", re.I), 18),
+    ("心血管与心电图", re.compile(r"心脏|心腔|冠状动脉|心传导|心电图|心房|心室|瓣膜|主动脉|血压|心肌梗死|房颤|心衰|静脉曲张|心律", re.I), 22),
+    ("呼吸系统", re.compile(r"气管|支气管|肺|哮喘|慢阻肺|肺气肿|胸膜|胸片|胸部.*X|胸部.*CT|纵隔|气胸|呼吸", re.I), 18),
+    ("消化系统", re.compile(r"胃|十二指肠|肝|胆囊|胆管|胰腺|食管|结肠|直肠|阑尾|胃镜|肠镜|消化|疝|痔", re.I), 22),
+    ("神经与脑影像", re.compile(r"脑|大脑|小脑|脑干|脊髓|脑血管|脑神经|神经传导|脑.*MRI|脑.*CT|颅脑|卒中|帕金森|癫痫|面神经|坐骨神经", re.I), 20),
+    ("骨骼关节与脊柱", re.compile(r"全身骨骼|脊柱|椎间盘|腰椎|颈椎|膝关节|髋关节|肩关节|关节|骨折|骨关节|半月板|韧带|脊柱侧弯", re.I), 18),
+    ("体格检查与穿刺操作", re.compile(r"听诊|触诊|叩诊|体格检查|腹部.*分区|血压测量|穿刺|导尿|清创|反射|肌力|注射|雾化", re.I), 18),
+    ("内分泌与代谢", re.compile(r"甲状腺|甲状旁腺|胰岛|肾上腺|垂体|糖尿病|痛风|库欣|骨质疏松", re.I), 14),
+    ("医学影像原理", re.compile(r"X\s*线|CT|MRI|磁共振|超声|造影|核医学|PET|内镜", re.I), 14),
+    ("眼科视觉", re.compile(r"眼球|视网膜|晶状体|角膜|青光眼|白内障|眼底|视神经|屈光|近视|远视|散光|结膜|泪器|眼外肌", re.I), 16),
+    ("耳鼻喉与头颈", re.compile(r"外耳|中耳|内耳|鼓膜|耳蜗|鼻腔|鼻窦|鼻中隔|扁桃体|咽|喉|声带|前庭|听力|眩晕", re.I), 16),
+    ("妇产与孕产", re.compile(r"子宫|卵巢|输卵管|盆腔|乳房|乳腺|胎盘|胎儿|分娩|产道|妊娠|宫颈|骨盆|脐带|羊水", re.I), 18),
+    ("儿科与发育", re.compile(r"小儿|儿童|新生儿|婴儿|生长发育|囟门|先心病|法洛|动脉导管|室间隔|房间隔|佝偻病|母乳", re.I), 14),
+    ("口腔与牙齿", re.compile(r"牙齿|恒牙|乳牙|牙体|牙周|龋|牙髓|智齿|阻生|咬合|颞下颌|口腔|腮腺|颌骨", re.I), 14),
+    ("皮肤与感染", re.compile(r"皮肤|表皮|真皮|皮疹|湿疹|荨麻疹|带状疱疹|银屑病|痤疮|癣|淋巴结|肝炎|结核|艾滋|免疫", re.I), 14),
+    ("急诊急救与康复中医", re.compile(r"心肺复苏|CPR|除颤|气管插管|海姆立克|止血|包扎|固定|搬运|康复|步态|牵引|经络|穴位|针灸|舌|脉|脏腑", re.I), 18),
 ]
 
 # 屏蔽明显不适合向患者直接展示的图注关键词（血腥术野/大体标本/电镜切片/纯曲线表）
@@ -98,8 +114,38 @@ def find_page_chapter(toc: list, pdf_page: int) -> str:
     return best
 
 
+def parse_book_cip(doc, filename: str) -> dict:
+    """对未在 textbook-kb.json 中的教材，自动从前 6 页解析 CIP 版权元数据"""
+    text = ""
+    for i in range(min(6, len(doc))):
+        t = doc[i].get_text() or ""
+        if "ISBN" in t or "图书在版编目" in t or "人民卫生出版社" in t:
+            text += "\n" + t
+    clean_title = re.sub(r"^\d+\s*", "", Path(filename).stem)
+    clean_title = re.sub(r"\s*第\d+版\s*$", "", clean_title).strip()
+    isbn_m = re.search(r"ISBN\s*([0-9Xx\-]{10,20})", text)
+    year_m = re.search(r"人民卫生出版社[，,]\s*(\d{4})", text)
+    ed_m = re.search(r"--\s*(\d+)\s*版", text) or re.search(r"第\s*(\d+)\s*版", filename)
+    auth_m = re.search(r"/\s*([^\n/]{2,30}?)主编", text)
+    authors = []
+    if auth_m:
+        raw_a = re.sub(r"[，,、\s]+", ",", auth_m.group(1).strip())
+        authors = [a for a in raw_a.split(",") if 2 <= len(a) <= 4][:4]
+    return {
+        "type": "book",
+        "title": clean_title,
+        "edition": f"第{ed_m.group(1)}版" if ed_m else "",
+        "authors": authors,
+        "authorRole": "主编",
+        "publisher": "人民卫生出版社",
+        "place": "北京",
+        "year": int(year_m.group(1)) if year_m else 2024,
+        "isbn": isbn_m.group(1).strip() if isbn_m else "",
+    }
+
+
 def collect_candidates(src_dir: Path, tb_sources: dict) -> list[dict]:
-    """从 5 本核心人卫教材扫描并按主题桶均衡精选高清教学配图候选"""
+    """从 16 本临床人卫教材扫描并按主题桶均衡精选高清教学配图候选"""
     bucket_pools: dict[str, list[dict]] = {name: [] for name, _, _ in TOPIC_BUCKETS}
 
     for src_id, filename, def_off in BOOKS:
@@ -110,7 +156,7 @@ def collect_candidates(src_dir: Path, tb_sources: dict) -> list[dict]:
         doc = fitz.open(str(pdf_path))
         toc = doc.get_toc()
         offset = detect_offset(doc, def_off)
-        book_meta = tb_sources.get(src_id) or {"type": "book", "title": filename, "publisher": "人民卫生出版社", "year": 2024}
+        book_meta = tb_sources.get(src_id) or parse_book_cip(doc, filename)
 
         # 扫描正文区域（跳过前 20 页目录和末尾 15 页索引）
         for pi in range(20, max(20, len(doc) - 15)):
@@ -176,12 +222,14 @@ def collect_candidates(src_dir: Path, tb_sources: dict) -> list[dict]:
                     continue
 
                 r, px_w, px_h = best_img
-                # 偏好示意图/解剖图/常见影像图（质量打分：分辨率 + 示意/结构/解剖优先 + 解剖/诊断/内科优先）
-                quality = (px_w * px_h) / 100000.0
-                if re.search(r"示意|结构|解剖|模式|位置|听诊|触诊|分区|正常|X\s*线|CT|MRI|超声|心电图", fig_title, re.I):
+                # 偏好示意图/解剖图/常见影像图，同时给予专科教材适度加权避免被系统解剖学独占
+                quality = min(8.0, (px_w * px_h) / 100000.0)
+                if re.search(r"示意|结构|解剖|模式|位置|听诊|触诊|分区|正常|X\s*线|CT|MRI|超声|心电图|经络|穴位|复苏|急救|分娩|牙齿|眼球|鼓膜", fig_title, re.I):
                     quality += 5.0
-                if src_id in ("pmph_06", "pmph_19", "pmph_21"):
-                    quality += 2.0
+                if src_id in ("pmph_23", "pmph_24", "pmph_25", "pmph_28", "pmph_29", "pmph_30", "pmph_31", "pmph_35", "pmph_44", "pmph_50"):
+                    quality += 3.0
+                elif src_id in ("pmph_06", "pmph_19", "pmph_21"):
+                    quality += 1.5
 
                 bucket_pools[matched_bucket].append({
                     "bucket": matched_bucket,
@@ -327,8 +375,8 @@ def call_vlm_describe(env: dict, img_path: Path, cand: dict) -> dict:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default=str(DEFAULT_SRC), help="人卫教材目录")
-    ap.add_argument("--limit", type=int, default=80, help="最多处理张数（默认 80）")
-    ap.add_argument("--workers", type=int, default=4, help="并发调用数（默认 4）")
+    ap.add_argument("--limit", type=int, default=280, help="最多处理张数（默认 280）")
+    ap.add_argument("--workers", type=int, default=8, help="并发调用数（默认 8）")
     ap.add_argument("--dry-run", action="store_true", help="只提取图片不调用 VLM")
     args = ap.parse_args()
 
@@ -432,6 +480,17 @@ def main():
             except Exception as e:
                 failed += 1
                 print(f"  [{i}/{len(tasks)}] FAIL: {e}", file=sys.stderr)
+
+    # 保留所有历史已入库且本地图片存在的条目（不丢失已有 79 张，增量扩充零重复消耗）
+    result_by_id = {}
+    for eid, eitem in existing_by_id.items():
+        img_name = Path(eitem.get("imageUrl") or "").name
+        if img_name and (OUT_IMG_DIR / img_name).exists():
+            result_by_id[eid] = eitem
+
+    for r in results:
+        result_by_id[r["id"]] = r
+    results = list(result_by_id.values())
 
     # 清理不在最终结果中的残留图片文件
     keep_files = {Path(r["imageUrl"]).name for r in results}

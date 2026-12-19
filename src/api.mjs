@@ -1158,7 +1158,7 @@ async function route(request, env) {
     const q = (url.searchParams.get('q') || '').trim();
     const dept = (url.searchParams.get('dept') || '').trim();
     const category = (url.searchParams.get('category') || '').trim();
-    const limit = Math.max(1, Math.min(12, Number(url.searchParams.get('limit')) || 3));
+    const limit = Math.max(1, Math.min(30, Number(url.searchParams.get('limit')) || 12));
     if (!q && !category && !dept) {
       return json({...imageKbStats(), images: listImages()});
     }

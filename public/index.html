@@ -228,7 +228,7 @@
       <div class="colHead"><img class="avatar" id="doctorAvatar" src="av_doctor.svg" alt="医生头像"><span id="doctorRoleLabel">医生</span> · <span id="doctorLangLabel">中文</span></div>
       <div class="colHead"><img class="avatar" src="av_interpreter.svg" alt="口译员头像"><span id="personaLabel">职业医疗口译员</span> · <span id="langPair"></span></div>
       <div class="colHead"><img class="avatar" src="av_patient.svg" alt="患者头像"><span>患者</span> · <span id="patientLangLabel">英文</span></div>
-      <button id="visualBrowseBtn" class="ghost autoSpeakBtn" type="button" title="打开三方共享教材配图视图或手动检索 79 张临床教学图">🖼️ 共享图鉴</button>
+      <button id="visualBrowseBtn" class="ghost autoSpeakBtn" type="button" title="打开三方共享教材配图视图或浏览全部人卫临床教学图库">🖼️ 共享图鉴</button>
       <button id="autoSpeakBtn" class="ghost autoSpeakBtn" type="button" title="开启后新消息按序自动朗读；手动模式用每条消息的 🔊 按钮">🔊 自动播放：关</button>
     </div>
     <div id="visualAidDock" class="vaDock" hidden>
@@ -374,8 +374,22 @@
         <button id="vmCloseBtn" class="ghost" type="button" title="关闭（Esc）">✕ 关闭</button>
       </div>
     </div>
+    <div class="vmToolbar">
+      <div class="seg" id="vmModeSeg">
+        <button class="segBtn active" data-vmmode="session" type="button">本场唤起 (<span id="vmSessionCount">0</span>)</button>
+        <button class="segBtn" data-vmmode="catalog" type="button">全部图库 (<span id="vmCatalogCount">…</span>)</button>
+      </div>
+      <div class="vmCatPills" id="vmCatPills">
+        <button class="vmCatBtn active" data-vmcat="" type="button">全部</button>
+        <button class="vmCatBtn" data-vmcat="anatomy" type="button">解剖结构</button>
+        <button class="vmCatBtn" data-vmcat="imaging" type="button">影像/心电</button>
+        <button class="vmCatBtn" data-vmcat="exam" type="button">检查/操作</button>
+        <button class="vmCatBtn" data-vmcat="pathology" type="button">病理机制</button>
+        <button class="vmCatBtn" data-vmcat="procedure" type="button">治疗/手术</button>
+      </div>
+    </div>
     <div class="vmSearchBar">
-      <input id="vmSearchInput" type="text" placeholder="手动检索全库 79 张人卫教材配图（如：肾结石、心电图、膝关节、甲状腺、食管、脑MRI）…">
+      <input id="vmSearchInput" type="text" placeholder="检索全部人卫临床教材配图（如：肾结石、心电图、膝关节、甲状腺、视网膜、鼓膜、分娩、龋齿、心肺复苏、穴位）…">
       <button id="vmSearchBtn" class="primary" type="button">搜索配图</button>
     </div>
     <div id="vmBody" class="vmGrid">
@@ -407,6 +421,6 @@
   </div>
 </div>
 
-<script src="app.js?v=20261219b"></script>
+<script src="app.js?v=20261219c"></script>
 </body>
 </html>

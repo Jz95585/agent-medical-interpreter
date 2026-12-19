@@ -10,7 +10,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 test('多模态医学配图知识库完整性：每张图文件存在、语义字段与出版溯源齐全', () => {
   const stats = imageKbStats();
-  assert.ok(stats.total >= 70, '应包含 70+ 张结构化医学配图，实际：' + stats.total);
+  assert.ok(stats.total >= 250, '扩充后应包含 250+ 张结构化医学配图，实际：' + stats.total);
   const all = listImages();
   for (const img of all) {
     assert.ok(img.id && img.title && img.enTitle, `基础标题完整: ${img.id}`);
@@ -31,6 +31,11 @@ test('医学配图语义检索：高频临床场景精准召回、去重冷却�
     ['患者膝关节疼痛，先看看膝关节解剖结构和韧带位置', '膝关节'],
     ['怀疑甲状腺问题，先解释一下颈部甲状腺的位置', '甲状腺'],
     ['食管有异物感，医生结合消化系统解剖图给患者解释', '食管'],
+    ['患者眼睛视网膜或青光眼问题，用眼科图给患者讲解', '眼'],
+    ['皮肤三层解剖结构与皮疹湿疹说明', '皮肤'],
+    ['孕产妇子宫卵巢盆腔结构或分娩过程讲解', '子宫'],
+    ['口腔恒牙乳牙排列与牙齿结构说明', '牙'],
+    ['中医任脉督脉经络循行与穴位位置图', '脉'],
   ];
   for (const [q, expectedHint] of cases) {
     const hits = searchImages(q, {limit: 3});

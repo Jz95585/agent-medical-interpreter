@@ -25,6 +25,9 @@ const state = {
   copilotTerms: [],   // Copilot 已弹出术语（去重保序）
   copilotVisuals: [], // Copilot 本次现场已唤起配图
   visualAids: [],     // 当前对话三方共享教材配图列表（去重保序）
+  visualCatalog: [],  // 全库教材配图缓存（首次打开共享图鉴时拉取）
+  visualModalMode: 'session', // 'session'（本场唤起）| 'catalog'（全库浏览）
+  visualModalCat: '', // 全库分类筛选：'' | anatomy | imaging | exam | pathology | procedure
   visualModalIdx: 0,  // 大图共享灯箱当前索引
   askMode: 'qa',      // 右栏 AI 助手模式：qa（演练答疑）| assess（患者隐私预评估）
   ttsProfile: {patientGender: '', patientCountry: ''}, // 当前演练锁定的真实患者性别与国籍（防止随机人设音色/口音错乱）
@@ -233,6 +236,23 @@ async function init() {
   $('#vmNextBtn').onclick = () => stepVisualModal(1);
   $('#vmSearchBtn').onclick = () => searchVisualLibrary();
   $('#vmSearchInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); searchVisualLibrary(); } });
+  document.querySelectorAll('#vmModeSeg .segBtn').forEach(btn => {
+    btn.onclick = async () => {
+      state.visualModalMode = btn.dataset.vmmode;
+      state.visualModalIdx = 0;
+      if (state.visualModalMode === 'catalog') await ensureVisualCatalog();
+      renderVisualModal();
+    };
+  });
+  document.querySelectorAll('#vmCatPills .vmCatBtn').forEach(btn => {
+    btn.onclick = async () => {
+      state.visualModalCat = btn.dataset.vmcat || '';
+      state.visualModalMode = 'catalog';
+      state.visualModalIdx = 0;
+      await ensureVisualCatalog();
+      renderVisualModal();
+    };
+  });
   document.addEventListener('keydown', e => {
     if ($('#visualModal').hidden) return;
     if (e.key === 'Escape') closeVisualModal();
@@ -2077,15 +2097,82 @@ function renderCopilotVisuals() {
   });
 }
 
+async function ensureVisualCatalog() {
+  if (state.visualCatalog.length) return state.visualCatalog;
+  try {
+    const resp = await fetch('/api/kb/images');
+    const data = await resp.json();
+    state.visualCatalog = Array.isArray(data.images) ? data.images : [];
+  } catch { /* ignore */ }
+  return state.visualCatalog;
+}
+
+function getActiveVisualList() {
+  if (state.visualModalMode === 'catalog') {
+    const cat = state.visualModalCat;
+    return cat ? state.visualCatalog.filter(x => x.category === cat) : state.visualCatalog;
+  }
+  return state.visualAids;
+}
+
+function renderVisualThumbStrip(items, activeId = '') {
+  const resBox = $('#vmSearchResults');
+  if (!resBox) return;
+  if (!items.length) {
+    resBox.hidden = true;
+    resBox.innerHTML = '';
+    return;
+  }
+  resBox.hidden = false;
+  resBox.innerHTML = items.slice(0, 60).map((img, i) => `<button class="vaCard${img.id === activeId ? ' active' : ''}" type="button" data-sridx="${i}">
+    <img src="${esc(img.imageUrl)}" alt="${esc(img.title)}" loading="lazy">
+    <div class="vaCardMeta">
+      <div class="vaCardTitle">${esc(img.title)}</div>
+      <div class="vaCardSrc">${esc(img.categoryLabel || '')} · ${esc(img.sourceLabel || '')}</div>
+    </div>
+  </button>`).join('');
+  resBox.querySelectorAll('.vaCard').forEach(btn => {
+    btn.onclick = () => {
+      const picked = items[Number(btn.dataset.sridx)];
+      const curList = getActiveVisualList();
+      const idxInCur = curList.findIndex(x => x.id === picked.id);
+      if (idxInCur >= 0) {
+        state.visualModalIdx = idxInCur;
+      } else {
+        let idx = state.visualAids.findIndex(x => x.id === picked.id);
+        if (idx === -1) {
+          state.visualAids.push(picked);
+          idx = state.visualAids.length - 1;
+          renderVisualDock(false);
+          updateVisualBrowseBadge();
+        }
+        state.visualModalMode = 'session';
+        state.visualModalIdx = idx;
+      }
+      renderVisualModal();
+    };
+  });
+}
+
 function renderVisualModal() {
-  const list = state.visualAids;
+  const sCount = $('#vmSessionCount');
+  const cCount = $('#vmCatalogCount');
+  if (sCount) sCount.textContent = String(state.visualAids.length);
+  if (cCount) cCount.textContent = state.visualCatalog.length ? String(state.visualCatalog.length) : '…';
+  document.querySelectorAll('#vmModeSeg .segBtn').forEach(b => b.classList.toggle('active', b.dataset.vmmode === state.visualModalMode));
+  document.querySelectorAll('#vmCatPills .vmCatBtn').forEach(b => b.classList.toggle('active', (b.dataset.vmcat || '') === state.visualModalCat));
+
+  const list = getActiveVisualList();
   const body = $('#vmBody');
   if (!list.length) {
     $('#vmTitle').textContent = '三方共享医学配图视图';
-    $('#vmEnTitle').textContent = '在下方输入关键词（如 肾结石 / 心电图 / 膝关节 / 甲状腺）即可检索人卫核心教材配图';
-    $('#vmCatBadge').textContent = '79 张教材图库';
+    $('#vmEnTitle').textContent = state.visualModalMode === 'session'
+      ? '本场对话尚未自动唤起配图；可切换到上方「全部图库」浏览或直接输入关键词检索'
+      : '当前分类下暂无配图，请切换分类或输入关键词检索';
+    $('#vmCatBadge').textContent = state.visualCatalog.length ? `${state.visualCatalog.length} 张教材图库` : '人卫教材图库';
     $('#vmCounter').textContent = '0 / 0';
     body.hidden = true;
+    renderVisualThumbStrip([]);
     return;
   }
   const idx = Math.max(0, Math.min(list.length - 1, state.visualModalIdx));
@@ -2106,19 +2193,24 @@ function renderVisualModal() {
   $('#vmInterpTip').textContent = img.interpreterTip || '请结合图上解剖标注与患者母语习惯清晰转译。';
   $('#vmDesc').textContent = img.visualDescription || '';
   $('#vmKeywords').innerHTML = (img.keywords || []).slice(0, 10).map(k => `<span class="briefTag">${esc(k)}</span>`).join('');
+  if (!($('#vmSearchInput')?.value || '').trim()) {
+    renderVisualThumbStrip(list, img.id);
+  }
 }
 
-async function openVisualModal(idx = 0, focusSearch = false) {
-  state.visualModalIdx = idx;
+async function openVisualModal(idx = 0, browseCatalog = false) {
   $('#visualModal').hidden = false;
-  if (!state.visualAids.length && focusSearch) {
-    // 尚无自动唤起图时，默认拉取当前疾病或精选前 6 张供浏览
-    const disease = $('#disease')?.value?.trim() || '';
-    const q = disease || '肾结石 心电图 膝关节 消化系统';
-    await searchVisualLibrary(q, true);
+  await ensureVisualCatalog();
+  if (browseCatalog && !state.visualAids.length) {
+    state.visualModalMode = 'catalog';
+    state.visualModalCat = '';
+    state.visualModalIdx = 0;
+  } else {
+    state.visualModalMode = 'session';
+    state.visualModalIdx = idx;
   }
   renderVisualModal();
-  if (focusSearch) $('#vmSearchInput')?.focus();
+  if (browseCatalog) $('#vmSearchInput')?.focus();
 }
 
 function closeVisualModal() {
@@ -2126,8 +2218,9 @@ function closeVisualModal() {
 }
 
 function stepVisualModal(delta) {
-  if (!state.visualAids.length) return;
-  state.visualModalIdx = (state.visualModalIdx + delta + state.visualAids.length) % state.visualAids.length;
+  const list = getActiveVisualList();
+  if (!list.length) return;
+  state.visualModalIdx = (state.visualModalIdx + delta + list.length) % list.length;
   renderVisualModal();
 }
 
@@ -2135,47 +2228,41 @@ async function searchVisualLibrary(presetQuery = '', silentIfEmpty = false) {
   const input = $('#vmSearchInput');
   const q = (presetQuery || input?.value || '').trim();
   const resBox = $('#vmSearchResults');
+  if (!q) {
+    state.visualModalMode = 'catalog';
+    await ensureVisualCatalog();
+    renderVisualModal();
+    return;
+  }
   try {
-    const url = q
-      ? `/api/kb/images?q=${encodeURIComponent(q)}&limit=8`
-      : '/api/kb/images';
-    const resp = await fetch(url);
+    const resp = await fetch(`/api/kb/images?q=${encodeURIComponent(q)}&limit=24`);
     const data = await resp.json();
-    const items = Array.isArray(data.items) ? data.items : (Array.isArray(data.images) ? data.images.slice(0, 8) : []);
+    const items = Array.isArray(data.items) ? data.items : (Array.isArray(data.images) ? data.images.slice(0, 24) : []);
     if (!items.length) {
       if (!silentIfEmpty) {
         resBox.hidden = false;
-        resBox.innerHTML = '<p class="empty">未找到匹配配图，请尝试更通用的器官/检查词（如 肾、心脏、肺、肝、脑MRI、膝关节、甲状腺）。</p>';
+        resBox.innerHTML = '<p class="empty">未找到匹配配图，请尝试更通用的器官/检查词（如 肾、心脏、肺、肝、脑MRI、膝关节、甲状腺、视网膜、鼓膜、分娩、穴位）。</p>';
       }
       return;
     }
-    // 展示候选缩略图，点击即加入当前共享视图并放大展示
-    resBox.hidden = false;
-    resBox.innerHTML = items.map((img, i) => `<button class="vaCard" type="button" data-sridx="${i}">
-      <img src="${esc(img.imageUrl)}" alt="${esc(img.title)}" loading="lazy">
-      <div class="vaCardMeta">
-        <div class="vaCardTitle">${esc(img.title)}</div>
-        <div class="vaCardSrc">${esc(img.sourceLabel || '')}</div>
-      </div>
-    </button>`).join('');
-    resBox.querySelectorAll('.vaCard').forEach(btn => {
-      btn.onclick = () => {
-        const picked = items[Number(btn.dataset.sridx)];
-        let idx = state.visualAids.findIndex(x => x.id === picked.id);
-        if (idx === -1) {
-          state.visualAids.push(picked);
-          idx = state.visualAids.length - 1;
-          renderVisualDock(false);
-          updateVisualBrowseBadge();
-        }
+    renderVisualThumbStrip(items, items[0]?.id || '');
+    // 自动定位展示最相关结果
+    const top = items[0];
+    if (top) {
+      let idx = state.visualAids.findIndex(x => x.id === top.id);
+      if (idx === -1 && state.visualModalMode === 'catalog') {
+        const cIdx = state.visualCatalog.findIndex(x => x.id === top.id);
+        if (cIdx >= 0) { state.visualModalCat = ''; state.visualModalIdx = cIdx; }
+      } else if (idx >= 0) {
+        state.visualModalMode = 'session';
         state.visualModalIdx = idx;
-        renderVisualModal();
-      };
-    });
-    if (!state.visualAids.length && items.length) {
-      state.visualAids.push(items[0]);
-      state.visualModalIdx = 0;
+      } else {
+        state.visualAids.push(top);
+        state.visualModalMode = 'session';
+        state.visualModalIdx = state.visualAids.length - 1;
+      }
       renderVisualModal();
+      renderVisualThumbStrip(items, top.id);
     }
   } catch (e) {
     setStatus('检索教材配图失败：' + e.message);
