@@ -10,7 +10,7 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 test('多模态医学配图知识库完整性：每张图文件存在、语义字段与出版溯源齐全', () => {
   const stats = imageKbStats();
-  assert.ok(stats.total >= 250, '扩充后应包含 250+ 张结构化医学配图，实际：' + stats.total);
+  assert.ok(stats.total >= 380, '扩充后应包含 380+ 张结构化医学配图，实际：' + stats.total);
   const all = listImages();
   for (const img of all) {
     assert.ok(img.id && img.title && img.enTitle, `基础标题完整: ${img.id}`);

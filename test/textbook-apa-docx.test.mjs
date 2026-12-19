@@ -21,10 +21,10 @@ function readZipEntry(buf, targetName) {
   return null;
 }
 
-test('人卫核心教材知识库：12 本书 CIP 溯源元数据完整，常见疾病精准命中章节与印刷页码', () => {
+test('人卫核心教材知识库：26 本书 CIP 溯源元数据完整，常见疾病精准命中章节与印刷页码', () => {
   const st = textbookStats();
-  assert.equal(st.books, 12, '应收录 12 本核心人卫教材');
-  assert.ok(st.entries >= 1500, '应包含 1500+ 条跨页章节知识，实际：' + st.entries);
+  assert.ok(st.books >= 26, '应收录 26+ 本临床人卫教材，实际：' + st.books);
+  assert.ok(st.entries >= 2900, '应包含 2900+ 条跨页章节知识，实际：' + st.entries);
   for (const b of st.bookList) {
     assert.ok(b.title && b.publisher === '人民卫生出版社' && b.year >= 2020, `出版信息完整: ${b.title}`);
     assert.ok(b.authors.length >= 1, `主编字段非空: ${b.title}`);
@@ -176,8 +176,8 @@ test('GET /api/kb/textbooks 返回教材清单与按疾病检索结果', async t
   const r1 = await fetch(s.base + '/api/kb/textbooks');
   assert.equal(r1.status, 200);
   const d1 = await r1.json();
-  assert.equal(d1.books, 12);
-  assert.ok(d1.entries >= 1500);
+  assert.ok(d1.books >= 26);
+  assert.ok(d1.entries >= 2900);
 
   const r2 = await fetch(s.base + '/api/kb/textbooks?q=' + encodeURIComponent('肾结石'));
   assert.equal(r2.status, 200);

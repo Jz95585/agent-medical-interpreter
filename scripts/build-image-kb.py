@@ -48,8 +48,10 @@ BOOKS = [
     ("pmph_29", "29耳鼻咽喉头颈外科学 第10版.pdf", 22),
     ("pmph_30", "30口腔科学 第10版.pdf", 18),
     ("pmph_31", "31皮肤性病学 第10版.pdf", 18),
+    ("pmph_32", "32核医学 第10版.pdf", 18),
     ("pmph_35", "35中医学 第10版.pdf", 18),
     ("pmph_44", "44康复医学 第7版.pdf", 18),
+    ("pmph_49", "49麻醉学 第5版.pdf", 18),
     ("pmph_50", "50急诊与灾难医学 第4版.pdf", 18),
 ]
 
@@ -68,9 +70,10 @@ TOPIC_BUCKETS = [
     ("耳鼻喉与头颈", re.compile(r"外耳|中耳|内耳|鼓膜|耳蜗|鼻腔|鼻窦|鼻中隔|扁桃体|咽|喉|声带|前庭|听力|眩晕", re.I), 16),
     ("妇产与孕产", re.compile(r"子宫|卵巢|输卵管|盆腔|乳房|乳腺|胎盘|胎儿|分娩|产道|妊娠|宫颈|骨盆|脐带|羊水", re.I), 18),
     ("儿科与发育", re.compile(r"小儿|儿童|新生儿|婴儿|生长发育|囟门|先心病|法洛|动脉导管|室间隔|房间隔|佝偻病|母乳", re.I), 14),
-    ("口腔与牙齿", re.compile(r"牙齿|恒牙|乳牙|牙体|牙周|龋|牙髓|智齿|阻生|咬合|颞下颌|口腔|腮腺|颌骨", re.I), 14),
-    ("皮肤与感染", re.compile(r"皮肤|表皮|真皮|皮疹|湿疹|荨麻疹|带状疱疹|银屑病|痤疮|癣|淋巴结|肝炎|结核|艾滋|免疫", re.I), 14),
-    ("急诊急救与康复中医", re.compile(r"心肺复苏|CPR|除颤|气管插管|海姆立克|止血|包扎|固定|搬运|康复|步态|牵引|经络|穴位|针灸|舌|脉|脏腑", re.I), 18),
+    ("口腔与牙齿", re.compile(r"牙体|牙齿|恒牙|乳牙|牙周|牙龈|龋|牙髓|智齿|阻生|咬合|颞下颌|口腔|腮腺|颌骨|颜面", re.I), 18),
+    ("皮肤与感染", re.compile(r"皮肤|表皮|真皮|皮疹|湿疹|荨麻疹|带状疱疹|银屑病|痤疮|癣|淋巴结|肝炎|结核|艾滋|免疫|病毒|麻疹|水痘|皮损", re.I), 18),
+    ("麻醉核医学与急诊", re.compile(r"麻醉|气道|上呼吸道|喉镜|气管插管|硬膜外|蛛网膜|神经阻滞|PET|SPECT|核医学|显像|心肺复苏|CPR|除颤|海姆立克|止血|包扎|固定|搬运|出血", re.I), 24),
+    ("急诊急救与康复中医", re.compile(r"康复|步态|牵引|经络|穴位|腧穴|针灸|舌|脉|脏腑|拔罐|推拿", re.I), 18),
 ]
 
 # 屏蔽明显不适合向患者直接展示的图注关键词（血腥术野/大体标本/电镜切片/纯曲线表）
@@ -80,7 +83,7 @@ EXCLUDE_CAPTION_RE = re.compile(
     re.I,
 )
 
-FIG_CAP_RE = re.compile(r"^(图\s*\d+[\-－—]\d+(?:[\-－—]\d+)?)\s+(.{2,80})$")
+FIG_CAP_RE = re.compile(r"^(图\s*\d+\s*[\-－—]\s*\d+(?:\s*[\-－—]\s*\d+)?)\s+(.{2,80})$")
 
 
 def load_env(env_path: Path) -> dict:
@@ -169,6 +172,8 @@ def collect_candidates(src_dir: Path, tb_sources: dict) -> list[dict]:
                 if not isinstance(btxt, str):
                     continue
                 first_line = btxt.strip().splitlines()[0].strip() if btxt.strip() else ""
+                # 兼容人卫排版中使用的细空格/全角空格（\u2009 / \u200a / \u2003 / \u3000）
+                first_line = re.sub(r"[\u2000-\u200b\u3000\xa0]+", " ", first_line).strip()
                 m = FIG_CAP_RE.match(first_line)
                 if m:
                     fig_no = re.sub(r"\s+", "", m.group(1)).replace("－", "-").replace("—", "-")
@@ -226,7 +231,9 @@ def collect_candidates(src_dir: Path, tb_sources: dict) -> list[dict]:
                 quality = min(8.0, (px_w * px_h) / 100000.0)
                 if re.search(r"示意|结构|解剖|模式|位置|听诊|触诊|分区|正常|X\s*线|CT|MRI|超声|心电图|经络|穴位|复苏|急救|分娩|牙齿|眼球|鼓膜", fig_title, re.I):
                     quality += 5.0
-                if src_id in ("pmph_23", "pmph_24", "pmph_25", "pmph_28", "pmph_29", "pmph_30", "pmph_31", "pmph_35", "pmph_44", "pmph_50"):
+                if src_id in ("pmph_27", "pmph_30", "pmph_32", "pmph_49", "pmph_50"):
+                    quality += 4.5
+                elif src_id in ("pmph_23", "pmph_24", "pmph_25", "pmph_28", "pmph_29", "pmph_31", "pmph_35", "pmph_44"):
                     quality += 3.0
                 elif src_id in ("pmph_06", "pmph_19", "pmph_21"):
                     quality += 1.5
@@ -375,7 +382,7 @@ def call_vlm_describe(env: dict, img_path: Path, cand: dict) -> dict:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default=str(DEFAULT_SRC), help="人卫教材目录")
-    ap.add_argument("--limit", type=int, default=280, help="最多处理张数（默认 280）")
+    ap.add_argument("--limit", type=int, default=360, help="最多处理张数（默认 360）")
     ap.add_argument("--workers", type=int, default=8, help="并发调用数（默认 8）")
     ap.add_argument("--dry-run", action="store_true", help="只提取图片不调用 VLM")
     args = ap.parse_args()

@@ -219,7 +219,7 @@ async function init() {
     state.copilotTerms = [];
     state.copilotVisuals = [];
     $('#copilotSubList').innerHTML = '<p class="empty">等待现场字幕输入…（点击「🎤 开始离线监听」或直接输入字幕；识别偏差时可点每句右侧「✏️ 修正」）</p>';
-    $('#copilotTermList').innerHTML = '<p class="empty">听到医学术语时将自动弹出中英对照与解释（已内置 19,850+ 离线双语医学词条）。</p>';
+    $('#copilotTermList').innerHTML = '<p class="empty">听到医学术语时将自动弹出中英对照与解释（已内置 22,800+ 离线双语医学词条）。</p>';
     if (termSearchInput) termSearchInput.value = '';
     const srBox = $('#copilotTermSearchResults');
     if (srBox) { srBox.hidden = true; srBox.innerHTML = ''; }
@@ -1988,7 +1988,7 @@ async function toggleCopilotMic() {
 function renderCopilotTerms() {
   const box = $('#copilotTermList');
   if (!state.copilotTerms.length) {
-    box.innerHTML = '<p class="empty">听到医学术语、药物或疾病名称时将自动弹出中英对照与权威出处（已内置 19,850+ 离线双语医学词条）。</p>';
+    box.innerHTML = '<p class="empty">听到医学术语、药物或疾病名称时将自动弹出中英对照与权威出处（已内置 22,800+ 离线双语医学词条）。</p>';
     return;
   }
   const isDoc = state.copilotRole === 'doctor';
