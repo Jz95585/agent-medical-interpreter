@@ -130,13 +130,73 @@ const FALLBACK_PHONETIC = {
   '阿': 'a', '啊': 'a', '莫': 'mo', '末': 'mo', '西': 'xi', '希': 'xi', '林': 'lin', '临': 'lin',
 };
 
-// 严防常见 3 字日常短语被同音替换成冷门医学词
+// 严防常见日常短语被同音替换成医学词（跨词边界虚词、日常高频词与字面零重合校验）
 const COMMON_PHRASE_PINYIN_BLOCK = new Set([
   'you|mei|you', 'bu|zhi|dao', 'mei|guan|xi', 'zen|me|yang', 'shen|me|shi', 'yi|ge|yue',
   'liang|ge|yue', 'san|ge|yue', 'yi|tian|san', 'mei|you|shi', 'bu|tai|hao', 'hen|duo|ren',
   'ke|yi|ma', 'dui|bu|qi', 'mei|shi|me', 'zhe|yang|zi', 'na|ge|shi', 'yi|xia|zi',
   'duo|chang|shi', 'bu|shu|fu', 'you|yi|dian', 'xiang|wen|yi', 'qing|wen|ni',
 ]);
+
+// 中文虚词/助词/代词边界：若候选医学词的首尾字与原句不同，且原句首尾落在这些常见虚词上，
+// 说明发生了跨语法词边界错切（如“是真的”里的“是真”→湿疹、“会攻击”→喙肱肌），一律拦截
+const ZH_FUNC_START_CHARS = new Set([
+  ...'是会的了在就都也很太不没把被给让向对从到与和或但而却再又更最并且请要能可应该得着过吗呢吧啊呀这那我你他她它其某每各些谁哪怎真好大小多少长短',
+]);
+const ZH_FUNC_END_CHARS = new Set([
+  ...'的了吗呢吧啊呀着过是在有没不也都就很太真会能要请',
+]);
+
+// 高频日常双/三字非医学词黑名单：绝不允许被同音替换成医学专名
+const COMMON_ZH_WORDS = new Set([
+  '通风', '通气', '是真', '失真', '真的', '攻击', '会攻击', '未经', '未进', '围巾',
+  '水中', '真就', '真久', '迈向', '火箭', '心急', '新机', '心迹', '树叶', '废言',
+  '危言', '批准', '品学', '古者', '设台', '常见', '平常', '非常', '正常', '经常',
+  '日常', '小心', '开心', '放心', '关心', '真心', '安心', '耐心', '信心', '决心',
+]);
+
+// 强医学语素字（用于 2 字同音纠偏硬门控：如“雪尿”→“血尿”共享“尿”；“通风”→“痛风”共享“风”不属于纯医学语素，拦截）
+const ZH_MEDICAL_ANCHOR_CHARS = new Set([
+  ...'尿痛炎癌瘤疹喘梗栓肿烧咳痰血压糖肝肾肺胃肠胆胰脾脑骨脉镜超药剂针液菌毒病症晕吐泻痒麻痉挛疸厥悸颤瘘疝痔结石膜腺囊瓣腔管',
+]);
+
+// 高精度中文同音纠偏门控（同时服务于 correctMedicalText 与 matchTerms）
+function shouldAcceptZhHomophone(seg, cand, dept = '') {
+  if (!seg || !cand || !cand.zh || cand.zh === seg) return false;
+  const len = seg.length;
+  if (cand.zh.length !== len) return false;
+  if (COMMON_ZH_WORDS.has(seg)) return false;
+
+  // 1) 虚词边界防护：避免跨短语把“是真”“会攻击”“真就”等日常语法片段误改写
+  if (seg[0] !== cand.zh[0] && ZH_FUNC_START_CHARS.has(seg[0])) return false;
+  if (seg[len - 1] !== cand.zh[len - 1] && ZH_FUNC_END_CHARS.has(seg[len - 1])) return false;
+
+  // 2) 字面同位重合度统计
+  let shared = 0;
+  let sharedMedicalAnchor = false;
+  for (let k = 0; k < len; k++) {
+    if (seg[k] === cand.zh[k]) {
+      shared += 1;
+      if (ZH_MEDICAL_ANCHOR_CHARS.has(seg[k])) sharedMedicalAnchor = true;
+    }
+  }
+
+  // 3) 按词长与分级严控：
+  // - 2 字词：仅放行 Tier 1 且至少共享 1 个强医学语素字（如 雪尿→血尿），彻底杜绝 通风→痛风 / 是真→湿疹 / 水中→水肿
+  if (len === 2) {
+    return cand.tier === 1 && shared >= 1 && sharedMedicalAnchor;
+  }
+  // - 3 字词：严禁 0 字重合（彻底拦截 会攻击→喙肱肌）；Tier 2 冷门解剖/术语须共享 ≥2 字（或同科室药/病/检/症共享 ≥1 字）
+  if (len === 3) {
+    if (shared === 0) return false;
+    if (cand.tier === 1) return true;
+    if (shared >= 2) return true;
+    const deptHit = Boolean(dept && Array.isArray(cand.dept) && cand.dept.some(d => d.includes(dept) || dept.includes(d)));
+    return deptHit && ['drug', 'disease', 'exam', 'symptom'].includes(cand.category);
+  }
+  // - 4+ 字词：至少共享 2 字（Tier 1 允许共享 ≥1 字），覆盖 氨氯地平/二甲双胍/头孢曲松/阿莫西林/急性阑尾炎/心房颤动/超声心动图 等真实错听
+  return shared >= (cand.tier === 1 ? 1 : 2);
+}
 
 function isMostlyUppercase(str) {
   const letters = String(str || '').match(/[A-Za-z]/g) || [];
@@ -886,7 +946,7 @@ export function correctMedicalText(text, {dept = ''} = {}) {
         const cands = phoneticMap.get(py);
         if (!cands) continue;
         const cand = pickBestPhoneticCandidate(cands, dept);
-        if (cand && cand.zh !== seg && (len >= 3 || cand.tier === 1)) {
+        if (shouldAcceptZhHomophone(seg, cand, dept)) {
           matched = cand;
           matchLen = len;
           break;
@@ -1246,8 +1306,7 @@ export function matchTerms(text, {dept = '', role = 'interpreter', limit = 8} = 
         const cands = phoneticMap.get(py);
         if (!cands) continue;
         const item = pickBestPhoneticCandidate(cands, dept);
-        if (!item || item.zh === seg) continue;
-        if (len < 3 && item.tier !== 1) continue;
+        if (!shouldAcceptZhHomophone(seg, item, dept)) continue;
         recordHit(item, 'phonetic_zh', seg, 80);
         for (let k = i; k < i + len; k++) covered[k] = 1;
       }

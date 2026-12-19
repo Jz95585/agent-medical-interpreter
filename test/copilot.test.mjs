@@ -238,11 +238,28 @@ test('扩展权威医学/药物/ICD-11 词库：规模、精准弹词、全汉�
   assert.ok(afib.en.toLowerCase().includes('atrial fibrillation'));
   assert.ok(afib.code || afib.source, '扩展词条应携带权威出处或 ICD-11 编码');
 
-  // 2) 日常对话零误伤：寒暄与普通生活描述绝不能被误纠偏
+  // 2) 日常对话与医学科普口语零误伤：寒暄与常规表述绝不能被同音误改写（如 通风→痛风、会攻击→喙肱肌、是真→湿疹、水中→水肿、真就→针灸）
   const casual = '您好，我今天有点不舒服，大概有一个月没睡好了，请问怎么挂号，谢谢医生';
   const casualRes = correctMedicalText(casual);
   assert.equal(casualRes.correctedText, casual, '日常问诊寒暄不得被同音误替换：' + JSON.stringify(casualRes.corrections));
   assert.equal(casualRes.corrections.length, 0);
+
+  const realWorldSamples = [
+    '要请开窗，请通风。还没有接种疫苗的，建议尽早的去接种流感疫苗，因为流感它可以流行到明年。',
+    '还有一种更严重的情况，它可能会攻击我们的心脏，导致病毒性心肌炎。',
+    '五点二万人因为流感出现超额死亡，所以流感它并不是小感冒，是真的会死人的。普通的感冒它主要攻击上呼吸道。',
+    '把毛巾泡在水中，别心急，我真就不去了，未经允许不要迈向那一步。',
+  ];
+  for (const s of realWorldSamples) {
+    const r = correctMedicalText(s);
+    assert.equal(r.correctedText, s, `中文常规表达不得被过度纠偏：「${s}」→「${r.correctedText}」(${JSON.stringify(r.corrections)})`);
+    assert.equal(r.corrections.length, 0);
+  }
+  const fluHits = matchTerms('还有一种更严重的情况，它可能会攻击我们的心脏，是真的会死人的，请开窗通风。', {role: 'interpreter'});
+  const fluNames = fluHits.map(x => x.zh);
+  assert.ok(!fluNames.includes('喙肱肌'), '“会攻击”不得误弹“喙肱肌”');
+  assert.ok(!fluNames.includes('痛风'), '“通风”不得误弹“痛风”');
+  assert.ok(!fluNames.includes('湿疹'), '“是真的”不得误弹“湿疹”');
 
   // 3) 毫秒级性能基线：100 次查询总耗时 < 250ms
   const t0 = Date.now();

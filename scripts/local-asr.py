@@ -66,6 +66,49 @@ COMMON_PHRASE_PY_BLOCK = {
     "duo|chang|shi", "bu|shu|fu", "you|yi|dian", "xiang|wen|yi", "qing|wen|ni",
 }
 
+ZH_FUNC_START_CHARS = set("是会的了在就都也很太不没把被给让向对从到与和或但而却再又更最并且请要能可应该得着过吗呢吧啊呀这那我你他她它其某每各些谁哪怎真好大小多少长短")
+ZH_FUNC_END_CHARS = set("的了吗呢吧啊呀着过是在有没不也都就很太真会能要请")
+COMMON_ZH_WORDS = {
+    "通风", "通气", "是真", "失真", "真的", "攻击", "会攻击", "未经", "未进", "围巾",
+    "水中", "真就", "真久", "迈向", "火箭", "心急", "新机", "心迹", "树叶", "废言",
+    "危言", "批准", "品学", "古者", "设台", "常见", "平常", "非常", "正常", "经常",
+    "日常", "小心", "开心", "放心", "关心", "真心", "安心", "耐心", "信心", "决心",
+}
+ZH_MEDICAL_ANCHOR_CHARS = set("尿痛炎癌瘤疹喘梗栓肿烧咳痰血压糖肝肾肺胃肠胆胰脾脑骨脉镜超药剂针液菌毒病症晕吐泻痒麻痉挛疸厥悸颤瘘疝痔结石膜腺囊瓣腔管")
+
+
+def _accept_zh_homophone(seg: str, cand: dict | None, dept: str = "") -> bool:
+    if not seg or not cand:
+        return False
+    zh = cand.get("zh") or ""
+    if not zh or zh == seg or len(zh) != len(seg):
+        return False
+    if seg in COMMON_ZH_WORDS:
+        return False
+    ln = len(seg)
+    if seg[0] != zh[0] and seg[0] in ZH_FUNC_START_CHARS:
+        return False
+    if seg[-1] != zh[-1] and seg[-1] in ZH_FUNC_END_CHARS:
+        return False
+    shared = 0
+    shared_anchor = False
+    for a, b in zip(seg, zh):
+        if a == b:
+            shared += 1
+            if a in ZH_MEDICAL_ANCHOR_CHARS:
+                shared_anchor = True
+    tier = cand.get("tier", 2)
+    if ln == 2:
+        return tier == 1 and shared >= 1 and shared_anchor
+    if ln == 3:
+        if shared == 0:
+            return False
+        if tier == 1 or shared >= 2:
+            return True
+        dept_hit = bool(dept and any(dept in d or d in dept for d in (cand.get("dept") or [])))
+        return dept_hit and cand.get("cat") in {"drug", "disease", "exam", "symptom"}
+    return shared >= (1 if tier == 1 else 2)
+
 
 class MedicalCorrector:
     """零依赖本地离线医学术语同音纠错器（与 Node src/glossary.mjs 共享同一份词库与拼音表）"""
@@ -198,7 +241,7 @@ class MedicalCorrector:
                     if not cands:
                         continue
                     cand = self._pick(cands, dept)
-                    if cand and cand["zh"] != seg and (ln >= 3 or cand["tier"] == 1):
+                    if _accept_zh_homophone(seg, cand, dept):
                         matched = cand
                         match_len = ln
                         break
