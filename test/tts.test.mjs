@@ -130,4 +130,8 @@ test('前端契约：彻底移除浏览器 speechSynthesis 机械链路，启用
   assert.ok(js.includes('unlockAudio'), '前端应在用户点击时解锁音频播放权限');
   assert.ok(js.includes("role === 'doctor' || role === 'receptionist'"), '自动播放应包含诊前前台角色');
   assert.ok(html.includes('id="testEnUk"') && html.includes('id="testEnUs"'), 'HTML 应提供英音/美音试听入口');
+
+  const srv = fs.readFileSync(path.resolve('server.mjs'), 'utf8');
+  assert.ok(srv.includes('shouldAutoDownloadKokoro') && srv.includes('download-tts-model.py'), 'server.mjs 应支持按需自动下载 Kokoro 离线 TTS 模型');
+  assert.ok(srv.includes('LOCAL_TTS_URL'), 'server.mjs 应自动绑定本机 LOCAL_TTS_URL');
 });

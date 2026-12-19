@@ -176,19 +176,50 @@ function resolveDesiredAsrEngine() {
   return ASR_ENGINE_FILES[eng] ? eng : 'qwen3-asr';
 }
 
+const KOKORO_TTS_FILES = [
+  'model.int8.onnx', 'voices.bin', 'tokens.txt',
+  'lexicon-us-en.txt', 'lexicon-gb-en.txt', 'lexicon-zh.txt',
+  path.join('espeak-ng-data', 'phontab'),
+];
+
+function isKokoroTtsReady() {
+  const dir = String(process.env.TTS_MODEL_DIR || '').trim() || path.join(base, 'models', 'kokoro-int8-multi-lang-v1_0');
+  return KOKORO_TTS_FILES.every(rel => fs.existsSync(path.join(dir, rel)));
+}
+
+function shouldAutoDownloadKokoro() {
+  const ttsEngine = String(process.env.TTS_ENGINE || 'auto').trim().toLowerCase();
+  const hasSfKey = Boolean(String(process.env.SILICONFLOW_API_KEY || '').trim());
+  return ttsEngine === 'kokoro' || !hasSfKey || process.env.AUTO_DOWNLOAD_TTS === '1';
+}
+
 async function startManagedAsr() {
   if (process.env.DRY_RUN === '1' || process.env.AUTO_START_ASR === '0') return;
   const asrPort = resolveAsrPort();
-  // 若未显式配置 LOCAL_ASR_URL，自动绑定到本机内部端口（外部仅需开放主服务 8790 端口）
+  // 若未显式配置 LOCAL_ASR_URL / LOCAL_TTS_URL，自动绑定到本机内部端口（外部仅需开放主服务 8790 端口）
   if (!process.env.LOCAL_ASR_URL) {
     process.env.LOCAL_ASR_URL = `http://127.0.0.1:${asrPort}/asr`;
   }
+  if (!process.env.LOCAL_TTS_URL) {
+    process.env.LOCAL_TTS_URL = `http://127.0.0.1:${asrPort}/tts`;
+  }
+  const pyBin = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
+
+  // 按需自动下载离线神经 TTS（Kokoro-82M INT8, ~140MB）：
+  // 当显式指定 TTS_ENGINE=kokoro、未配置 SILICONFLOW_API_KEY、或设 AUTO_DOWNLOAD_TTS=1 时自动准备
+  if (shouldAutoDownloadKokoro() && !isKokoroTtsReady()) {
+    console.log('[tts-host] 需要本机离线神经 TTS，正在自动下载 Kokoro-82M (INT8, ~140MB，优先走 hf-mirror.com)…');
+    const dlTts = await runPython(pyBin, path.join(base, 'scripts', 'download-tts-model.py'));
+    if (!dlTts.ok) {
+      console.error('[tts-host] 自动下载离线 TTS 模型失败（不影响主演练台运行），可稍后手动执行：npm run tts:download');
+    }
+  }
+
   if (await isAsrAlive(asrPort)) {
-    console.log(`[asr-host] 检测到本机离线 ASR 已在 127.0.0.1:${asrPort} 运行，直接复用。`);
+    console.log(`[asr-host] 检测到本机离线语音边车已在 127.0.0.1:${asrPort} 运行，直接复用。`);
     return;
   }
 
-  const pyBin = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
   const desiredEngine = resolveDesiredAsrEngine();
   const spec = ASR_ENGINE_FILES[desiredEngine];
   const customDir = String(process.env.ASR_MODEL_DIR || '').trim();
