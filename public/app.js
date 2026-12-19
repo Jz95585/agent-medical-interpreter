@@ -301,10 +301,12 @@ async function init() {
         $('#askDesc').textContent = '自由输入患者背景或现场情况。原始文本与姓名/化验数值在本地立即丢弃，仅向云端发送公开白名单匿名标签，返回高风险与跨文化提醒。';
         $('#askInput').placeholder = '例如：中老年穆斯林男性，斋月期间，平时喝西柚汁，长期吃降压药，明天可能要做增强CT…';
         $('#askSend').textContent = '🔒 脱敏预评估';
+        if ($('#askOnlineWrap')) $('#askOnlineWrap').hidden = true;
       } else {
-        $('#askDesc').textContent = '就演练内容随时提问（如"这句为什么这样翻译"）。回答联动 MSD 诊疗手册知识库，引用处标注来源；未检索到资料时不会编造引用。';
+        $('#askDesc').textContent = '就演练内容随时提问（如"这句为什么这样翻译"）。回答联动本地 MSD 诊疗手册、人卫教材与伦理库，并可按需联网检索 Europe PMC / PubMed 最新英文临床指南与论文（命中自动增量沉淀入本地库）。';
         $('#askInput').placeholder = '例如：为什么「怎么称呼」不能译成 What is your problem？';
         $('#askSend').textContent = '提问';
+        if ($('#askOnlineWrap')) $('#askOnlineWrap').hidden = false;
       }
     };
   });
@@ -1700,8 +1702,8 @@ async function saveRubric() {
 
 function rubricStatus(text) { $('#rubricStatus').textContent = text; }
 
-// ─── AI 答疑：就演练内容提问（可针对某一句），联动 MSD 知识库 ───
-function appendAskMsg(kind, text, sources) {
+// ─── AI 答疑：就演练内容提问（可针对某一句），联动 MSD + 人卫教材 + 伦理库 + 零成本英文医学文献增量库 ───
+function appendAskMsg(kind, text, sources, onlineMeta = null) {
   const log = $('#askLog');
   log.querySelector('.empty')?.remove();
   const div = document.createElement('div');
@@ -1717,14 +1719,32 @@ function appendAskMsg(kind, text, sources) {
     if (sources?.length) {
       const src = document.createElement('div');
       src.className = 'askSrc';
-      src.textContent = '来源：' + sources.map(s =>
-        `[${s.n}] 《${s.title}》${s.topic}${s.subTopic ? '·' + s.subTopic : ''}（${s.source}）`).join('；');
+      src.appendChild(document.createTextNode('来源：'));
+      sources.forEach((s, i) => {
+        if (i > 0) src.appendChild(document.createTextNode('；'));
+        const label = `[${s.n}] 《${s.title}》${s.topic || ''}${s.subTopic ? '·' + s.subTopic : ''}（${s.source || ''}）`;
+        src.appendChild(document.createTextNode(label));
+        if (s.url && /^https?:\/\//i.test(s.url)) {
+          const a = document.createElement('a');
+          a.href = s.url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.textContent = '原文↗';
+          src.appendChild(a);
+        }
+      });
       div.appendChild(src);
     } else {
       const src = document.createElement('div');
       src.className = 'askSrc none';
       src.textContent = '本次回答未引用外部资料';
       div.appendChild(src);
+    }
+    if (onlineMeta?.addedCount > 0) {
+      const badge = document.createElement('div');
+      badge.className = 'askOnlineBadge';
+      badge.textContent = `✨ 已增量更新本地文献库 +${onlineMeta.addedCount} 篇最新文献（${onlineMeta.provider}，累计 ${onlineMeta.kbTotal} 篇）`;
+      div.appendChild(badge);
     }
   }
   log.appendChild(div);
@@ -1792,11 +1812,12 @@ async function sendAsk() {
         disease: $('#disease').value.trim(),
         doctorLanguage: $('#doctorLanguage').value,
         patientLanguage: $('#language').value,
+        onlineSearch: Boolean($('#askOnlineCheck')?.checked),
       }),
     });
     const data = await resp.json();
     if (!resp.ok) { appendAskMsg('ai', '提问失败：' + (data.error || resp.status)); return; }
-    appendAskMsg('ai', data.answer || '（AI 未返回内容）', data.sources);
+    appendAskMsg('ai', data.answer || '（AI 未返回内容）', data.sources, data.onlineMeta);
   } catch (e) {
     appendAskMsg('ai', '提问失败：' + friendlyError(e.message));
   } finally {

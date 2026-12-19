@@ -10,6 +10,7 @@ import {COUNTRIES, findCountry, PERSONALITIES, LITERACIES, RELIGIONS, DIETS, TAB
 import {doctorStylePrompt, patientPersonalityPrompt, religionProfilePrompt, dietProfilePrompt, tabooProfilePrompt} from './personas.mjs';
 import {normalizeLang, isSameLang, langMismatch, bigramOverlap, checkTranslationL1, verifyTranslationQA} from './turn-state.mjs';
 import {ethicsSystemBlock} from './ethics.mjs';
+import {queryOnlineMedicalKB} from './online-kb.mjs';
 
 // ─── 终止判断（修复版：正文 + 结尾 TERMINATE 均识别）───
 function isTerminate(text) {
@@ -322,14 +323,27 @@ async function doctorTurn(env, state, signal) {
     const hits = await msd.rerank(env, state.patientInfo.disease_info.disease_type, found.hits, signal);
     state.msdRefs = hits;
     state.msdLevel = found.level;
+    // 本地 MSD 未收录该疾病时，按需触发零成本英文权威医学文献检索（Europe PMC/PubMed）并增量沉淀到本地库
+    if (found.level === 'none' && env.ONLINE_KB_ENABLED !== '0' && env.DRY_RUN !== '1') {
+      try {
+        const online = await queryOnlineMedicalKB(state.patientInfo.disease_info.disease_type, {
+          allowFetch: true, limit: 2, env, timeoutMs: 4500, signal,
+        });
+        if (online.hits?.length) state.onlineRefs = online.hits;
+      } catch { /* 外网不可达时静默降级，不阻塞演练 */ }
+    }
   }
   // 检查/操作话题触及的后续话轮同样注入检索资料（20261125 反馈：MRI 操作细节臆造——
   // 检查建议多出现在中后段话轮，仅首轮注入无法覆盖）
   const lastSpoken = view.length ? view[view.length - 1].content : '';
   const touchChecks = needsOperationalCheck(lastSpoken);
-  const refText = scenario.msdSearch && state.msdRefs?.length && (view.length <= 1 || touchChecks)
+  const msdBlock = scenario.msdSearch && state.msdRefs?.length && (view.length <= 1 || touchChecks)
     ? `\n以下是来自诊疗手册（专业版）的参考资料，供诊断与解释时参考：\n${JSON.stringify(state.msdRefs)}\n`
     : '';
+  const onlineBlock = scenario.msdSearch && state.onlineRefs?.length && view.length <= 1
+    ? `\n以下是联网检索到的最新英文临床指南/学术综述参考（Europe PMC/PubMed），供补充循证依据：\n${JSON.stringify(state.onlineRefs.map(r => ({title: r.title, year: r.year, source: r.source, content: r.content})))}\n`
+    : '';
+  const refText = msdBlock + onlineBlock;
 
   // 诊前接入完成后的开场衔接：医生不再重复自我介绍/核对身份，直接进入问诊
   const intakeNote = state.intakeDone

@@ -15,6 +15,7 @@ models/
 src/.consumer_cache.json
 src/.lessons.json
 src/.term_detail_cache.json
+data/online-kb.json
 server.log*
 
 # ===== Python 缓存 =====

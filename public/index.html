@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent Medical Interpreter · 医疗口译智能体演练台</title>
-<link rel="stylesheet" href="styles.css?v=20261219d">
+<link rel="stylesheet" href="styles.css?v=20261219e">
 </head>
 <body>
 <header class="topbar">
@@ -307,9 +307,10 @@
         <button class="segBtn active" data-askmode="qa" type="button">💬 演练答疑</button>
         <button class="segBtn" data-askmode="assess" type="button">🔒 患者预评估（隐私保护）</button>
       </div>
-      <p id="askDesc" class="desc">就演练内容随时提问（如"这句为什么这样翻译"）。回答联动 MSD 诊疗手册知识库，引用处标注来源；未检索到资料时不会编造引用。</p>
+      <p id="askDesc" class="desc">就演练内容随时提问（如"这句为什么这样翻译"）。回答联动本地 MSD 诊疗手册、人卫教材与伦理库，并可按需联网检索 Europe PMC / PubMed 最新英文临床指南与论文（命中自动增量沉淀入本地库）。</p>
       <div id="askLog" class="askLog"><p class="empty">还没有提问。可直接输入，或点击对话气泡上的 ❓ 针对某一句提问。</p></div>
       <textarea id="askInput" rows="3" placeholder="例如：为什么「怎么称呼」不能译成 What is your problem？"></textarea>
+      <label id="askOnlineWrap" class="askOnlineOpt"><input type="checkbox" id="askOnlineCheck" checked> 🌐 联网检索最新英文指南/论文（Europe PMC / PubMed，命中自动增量入库）</label>
       <div class="inputRow">
         <button id="askSend" class="primary" type="button">提问</button>
         <button id="askClear" class="ghost" type="button">清空对话</button>
@@ -431,6 +432,6 @@
 </div>
 
 <script type="module" src="vendor/model-viewer.min.js"></script>
-<script src="app.js?v=20261219g"></script>
+<script src="app.js?v=20261219h"></script>
 </body>
 </html>

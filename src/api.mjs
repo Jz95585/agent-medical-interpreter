@@ -12,6 +12,7 @@ import * as msd from './msd.mjs';
 import {searchEthics, listEthics, ethicsSources} from './ethics.mjs';
 import {searchTextbooks, textbookStats} from './textbook-kb.mjs';
 import {searchImages, listImages, imageKbStats, search3dModels, list3dModels, models3dStats} from './image-kb.mjs';
+import {queryOnlineMedicalKB, onlineKbStats, listOnlineArticles} from './online-kb.mjs';
 import {recordLessons, lessonsPromptBlock} from './lessons.mjs';
 import {listScripts, getScript, favoriteScript, drawScript} from './script-library.mjs';
 import {DOCTOR_STYLES, DOCTOR_TAGS, SP_PRESETS} from './personas.mjs';
@@ -197,7 +198,11 @@ function recordOf(state, extra = {}) {
     textbookRefs,
     ethicsRefs,
     visualAids: state.visualAids || [],
-    extraRefs: (state.visualAids || []).filter(v => v.metadata),
+    onlineRefs: state.onlineRefs || [],
+    extraRefs: [
+      ...(state.visualAids || []).filter(v => v.metadata),
+      ...(state.onlineRefs || []).filter(v => v.metadata),
+    ],
     consumerPlain: state.consumerPlain || '',
     teaching: state.teaching || null,
     sqlQueries: state.sqlQueries,
@@ -275,7 +280,7 @@ async function askTutor(env, body) {
   } : null;
   const disease = String(body.disease || '').slice(0, 60);
 
-  // 检索：MSD 诊疗手册（专业版） + 人卫核心临床教材 + 职业口译伦理规范库（按问题/针对句同步检索，宁缺毋滥）
+  // 检索：MSD 诊疗手册（专业版） + 人卫核心临床教材 + 职业口译伦理规范库 + 零成本英文权威医学文献增量库（Europe PMC/PubMed）
   const queryJoined = [question, target?.text, disease].filter(Boolean).join(' ');
   const {hits: msdHits} = msd.search(queryJoined, 3);
   const bookHits = searchTextbooks(queryJoined, {topN: 2}).map(b => ({
@@ -294,10 +299,19 @@ async function askTutor(env, body) {
       source: e.citationText,
       citations: e.citations,
     }));
+  const allowOnline = body.onlineSearch !== false;
+  const onlineRes = await queryOnlineMedicalKB([question, disease].filter(Boolean).join(' '), {
+    allowFetch: allowOnline,
+    limit: 3,
+    env,
+    timeoutMs: 5500,
+  });
+  const onlineHits = onlineRes.hits || [];
   const allRefs = [
     ...msdHits.map(h => ({...h, kind: 'msd', source: 'MSD 诊疗手册（专业版）'})),
     ...bookHits,
     ...ethicsHits,
+    ...onlineHits,
   ];
   const answer = await tutorAnswer(env, {
     question, transcript, target, refs: allRefs,
@@ -317,11 +331,24 @@ async function askTutor(env, body) {
         topic: r.topic,
         subTopic: r.subTopic,
         source: r.source,
+        ...(r.url ? {url: r.url} : (r.metadata?.url ? {url: r.metadata.url} : {})),
         ...(r.kind === 'ethics' ? {kind: 'ethics', id: r.id} : {}),
         ...(r.kind === 'book' ? {kind: 'book', id: r.id, metadata: r.metadata} : {}),
+        ...(r.kind === 'online' ? {kind: 'online', id: r.id, pmid: r.pmid, doi: r.doi, year: r.year, metadata: r.metadata} : {}),
       };
     });
-  return {answer, sources};
+  return {
+    answer,
+    sources,
+    onlineMeta: {
+      enabled: allowOnline && env.ONLINE_KB_ENABLED !== '0' && env.DRY_RUN !== '1',
+      addedCount: onlineRes.addedCount || 0,
+      fromCache: Boolean(onlineRes.fromCache),
+      provider: onlineRes.provider || 'none',
+      enQuery: onlineRes.enQuery || '',
+      kbTotal: onlineRes.kbTotal || 0,
+    },
+  };
 }
 
 // ─── 疾病 → 科室匹配：本地字典优先（零成本），未收录时 AI 兜底（结果入内存缓存）───
@@ -1205,6 +1232,18 @@ async function route(request, env) {
     const exclude = (url.searchParams.get('exclude') || '').split(',').map(s => s.trim()).filter(Boolean);
     const items = search3dModels(q, {dept, limit, excludeIds: exclude});
     return json({query: q, count: items.length, items});
+  }
+
+  if (routeName === 'GET /api/kb/online') {
+    const q = (url.searchParams.get('q') || '').trim();
+    const limit = Math.max(1, Math.min(20, Number(url.searchParams.get('limit')) || 5));
+    if (!q) {
+      return json({...onlineKbStats(), articles: listOnlineArticles({limit: 30})});
+    }
+    const allowFetch = url.searchParams.get('fetch') !== '0';
+    const forceRefresh = url.searchParams.get('refresh') === '1';
+    const res = await queryOnlineMedicalKB(q, {allowFetch, forceRefresh, limit, env, signal: request.signal});
+    return json({query: q, count: res.hits.length, items: res.hits, ...res});
   }
 
   if (routeName === 'POST /api/copilot/asr') {
