@@ -563,7 +563,6 @@ async function drillStart(env, body) {
   let intakeHint;
   if (intakePath === 'reception') {
     const rec = await receptionistTurn(env, state, undefined);
-    state.log.push({role: 'receptionist', content: rec.content, stage: 'intake'});
     first = {speaker: 'receptionist', lang: settings.doctorLanguage, text: rec.content, round: 0};
     openOriginal = intakeReceptionTask(rec.content);
     intakeHint = `诊前接入：请把前台的话翻译给患者（${state.patientInfo.language}），并在译文后自然接上自我介绍（你是今天的医疗口译员）、核对患者姓名与出生日期、询问是否使用过医疗口译服务。`;
@@ -637,7 +636,7 @@ async function drillStep(env, body) {
         sess.pending = {original: intakePrinciplesTask(), target: 'to_patient', round: 0};
         next = {
           speaker: 'task', text: sess.pending.original, round: 0,
-          hint: '诊前接入（原则阐述）：患者是首次使用医疗口译服务，请说明口译工作方式——第一人称逐句翻译、可随时打断澄清、内容严格保密。',
+          hint: '诊前沟通（第2步 · 原则阐述）：患者已完成身份核对并表示首次使用口译服务，请直接说明口译工作方式——第一人称逐句翻译、可随时打断澄清、内容严格保密（无需再重复询问姓名与出生日期）。',
         };
       }
     } else {

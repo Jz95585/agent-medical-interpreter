@@ -1001,7 +1001,7 @@ function intakeReceptionTask(reception) {
   return `【诊前接入任务（前台引荐）】1. 把前台引荐原话转达给患者：「${reception}」；2. 并在译文后自然接上自我介绍（你是今天的医疗口译员）、核对患者姓名与出生日期、询问患者是否使用过医疗口译服务（以上均属本话轮规定任务，非增译）。`;
 }
 function intakePrinciplesTask() {
-  return '【原则阐述任务】患者是首次使用医疗口译服务：请简要说明口译的工作方式——以第一人称逐句翻译、可随时打断澄清、内容严格保密。';
+  return '【原则阐述任务】患者已完成身份核对且是首次使用医疗口译服务：请直接承接患者回答，简要说明口译的工作方式——以第一人称逐句翻译、可随时打断澄清、内容严格保密（勿重复打招呼、自我介绍或再次询问姓名与出生日期）。';
 }
 
 const INTAKE_FAMILIAR_RE = /(用过|有).{0,6}(医疗口译|口译员|口译服务|翻译员|翻译服务)|((used|worked with|seen|had) (an )?(medical )?)interpreter|I know how (it|this|that) works/i;
@@ -1127,24 +1127,38 @@ async function patientIntakeTurn(env, state, {kind = 'open'} = {}, signal) {
 }
 
 // ─── 参考建议：用户卡住时给出当下应当说的译文 + 四角度讲解（设计稿模式3）───
+const REPEAT_IDENTITY_RE = /date of birth|your birthday|birth\s*date|confirm your name|what(?:'s| is) your name|may i (?:have|ask|confirm) your name|姓名|出生日期|出生年月|您的生日/i;
+
 async function genReference(env, state, original, targetLang, signal) {
-  const isIntake = /^【(诊前接入任务|原则阐述任务)/.test(String(original || '').trim());
-  const taskGuide = isIntake
-    ? `当前是诊前接入任务，请确保 reference 完整覆盖下面任务描述中的全部规定要点（若有前台原话则先转达前台原话，再自然接上自我介绍、核对姓名与出生日期、询问口译服务经验或阐述工作原则），用自然的${targetLang}口语输出。注意：你的身份是医疗口译员，不是前台护士，也不是医生；前台引荐词需要转达，但自我介绍必须明确你是口译员。`
-    : `医疗口译场景，口译员需要把下面这句话翻译成${targetLang}。`;
-  const r = await callModel(env, [
-    {role: 'user', content: `${taskGuide}
+  const trimmed = String(original || '').trim();
+  const isIntakeOpen = /^【诊前接入任务/.test(trimmed);
+  const isIntakePrinciples = /^【原则阐述任务/.test(trimmed);
+  const isIntake = isIntakeOpen || isIntakePrinciples;
+  const lastPatientIntake = isIntakePrinciples
+    ? ([...(state?.log || [])].reverse().find(e => e.role === 'patient' && e.stage === 'intake')?.content || '')
+    : '';
+  const taskGuide = isIntakeOpen
+    ? `当前是诊前沟通第 1 步（开场接入任务）：请确保 reference 完整覆盖下面任务描述中的全部规定要点（若有前台原话则先转达前台原话，再自然接上自我介绍、核对姓名与出生日期、询问是否使用过医疗口译服务），用自然的${targetLang}口语输出。注意：你的身份是医疗口译员，不是前台护士，也不是医生；前台引荐词需要转达，但自我介绍必须明确你是口译员；本轮先不要展开讲解口译原则。`
+    : isIntakePrinciples
+      ? `当前是诊前沟通第 2 步（原则阐述任务）：上一轮你已经完成迎候、自我介绍、核对姓名与出生日期并询问过口译使用经验，患者刚刚已经回答完毕${lastPatientIntake ? `（患者刚才说：「${lastPatientIntake}」）` : ''}，并表示是首次使用医疗口译服务。请自然承接患者的回答，仅用自然的${targetLang}口语简要说明医疗口译的 3 条核心工作原则（1. 以第一人称逐句准确翻译，不增不减；2. 随时可以打断澄清；3. 谈话内容严格保密）。硬性禁止：绝对不得再次打招呼、不得重复自我介绍、不得再次询问患者姓名、出生日期或是否使用过口译服务！`
+      : `医疗口译场景，口译员需要把下面这句话翻译成${targetLang}。`;
+  const refRule = isIntakeOpen
+    ? '，完整覆盖上述全部开场接入任务要点'
+    : isIntakePrinciples
+      ? '，仅自然承接并说明 3 条口译工作原则，严禁重复问候、自我介绍或再次询问姓名与出生日期'
+      : '，不添加解释';
+  const promptText = `${taskGuide}
 原话/任务：${original}
 请从四个角度提供参考建议，输出严格 JSON：
-- reference: 参考译文（第一人称、口语自然、信息完整，符合医疗口译规范${isIntake ? '，完整覆盖上述全部接入任务要点' : '，不添加解释'}）
+- reference: 参考译文（第一人称、口语自然、信息完整，符合医疗口译规范${refRule}）
 - terminology: 本句中实际出现的医学术语/关键词的规范${targetLang}表达；本句没有医学术语时输出空字符串
 - idiom: 可复用的${targetLang}表达句型或更地道的说法（基于本句实际用词）；没有可提炼的句型时输出空字符串
 - medical: 仅当本句涉及具体医学内容（症状、疾病、检查、用药等）时给出理解提示帮助避免误译；问候、寒暄等无医学内容时输出空字符串，不要套用通用沟通话术
 - workflow: 这句话在问诊/诊疗流程中的作用与前后衔接；没有流程意义时输出空字符串
-严格禁止：各角度只写与本句直接相关的内容，宁可留空也不要用泛泛的套话填充。只输出 JSON，不要额外文字。`},
-  ], {json: true, max: 600, temperature: 0.3, tag: 'hint', signal});
-  try {
-    const t = typeof r.message === 'string' ? parseJSON(r.message) : r.message;
+严格禁止：各角度只写与本句直接相关的内容，宁可留空也不要用泛泛的套话填充。只输出 JSON，不要额外文字。`;
+
+  const parseRef = (msg) => {
+    const t = typeof msg === 'string' ? parseJSON(msg) : msg;
     return {
       reference: String(t.reference || '').trim(),
       terminology: String(t.terminology || ''),
@@ -1152,6 +1166,23 @@ async function genReference(env, state, original, targetLang, signal) {
       medical: String(t.medical || ''),
       workflow: String(t.workflow || ''),
     };
+  };
+
+  const r = await callModel(env, [{role: 'user', content: promptText}], {json: true, max: 600, temperature: 0.3, tag: 'hint', signal});
+  try {
+    let parsed = parseRef(r.message);
+    // 防御护栏：原则阐述阶段若模型仍惯性重复询问姓名/出生日期，立即触发一次定向纠正重试
+    if (isIntakePrinciples && REPEAT_IDENTITY_RE.test(parsed.reference)) {
+      const retry = await callModel(env, [{
+        role: 'user',
+        content: `${promptText}\n\n纠正：你上一版 reference（${parsed.reference}）错误地重复询问了患者姓名或出生日期！患者上一轮已经核对过姓名和出生日期，请彻底删掉任何姓名/出生日期询问与重复自我介绍，仅输出承接语和 3 条口译工作原则（第一人称逐句翻译、可随时打断澄清、内容严格保密）。`,
+      }], {json: true, max: 600, temperature: 0.1, tag: 'hint', signal});
+      try {
+        const fixed = parseRef(retry.message);
+        if (fixed.reference) parsed = fixed;
+      } catch { /* keep parsed */ }
+    }
+    return parsed;
   } catch (e) {
     if (signal?.aborted) throw e;
     return {reference: r.message, terminology: '', idiom: '', medical: '', workflow: ''}; // 解析失败时退化为单句建议

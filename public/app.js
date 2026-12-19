@@ -1054,8 +1054,10 @@ async function startDrill() {
   if (data.first) bubble('#doctorCol', '前台 · 诊前沟通', data.first.text, '', data.first.lang, '', 'receptionist');
   state.pending = {original: data.intakeTask, round: 0};
   state.pendingTarget = 'to_patient';
+  state.hintSeq = (state.hintSeq || 0) + 1;
   $('#inputHint').textContent = data.intakeHint;
   $('#refBox').hidden = true; // 新会话清空旧参考建议，避免不同步
+  $('#refBox').innerHTML = '';
   $('#inputBox').hidden = false;
   $('#translationInput').value = '';
   setStatus(`患者：${data.patientInfo.name}（${data.patientInfo.age}岁 · ${data.patientInfo.country}）· 诊前沟通：请先完成开场（${data.intake.path === 'reception' ? '前台引荐' : '译员迎候'}路径）`);
@@ -1101,11 +1103,17 @@ async function submitTranslation() {
     if (data.reply) {
       // 诊前沟通中患者的应答（与医生开场同批返回时，先画患者气泡）
       bubble('#patientCol', `患者 · 诊前沟通`, data.reply.text, '', data.reply.lang);
-      // 显性说明：诊前应答属患者与译员的接入沟通、不转达医生，无需翻译——避免被误读为"跳过译员"
-      setStatus('诊前沟通完成：患者应答无需翻译（诊前对话不转达医生），已进入问诊环节，请翻译医生的话。');
+      // 区分「进入原则阐述第2步」与「诊前沟通全部完成进入问诊」，避免状态栏误报
+      if (data.next && data.next.speaker === 'task') {
+        setStatus('诊前沟通（第2步）：患者首次使用口译服务，请说明口译工作原则（无需重复询问姓名与出生日期）。');
+      } else {
+        setStatus('诊前沟通完成：患者应答无需翻译（诊前对话不转达医生），已进入问诊环节，请翻译医生的话。');
+      }
     }
     if (data.next) {
+      state.hintSeq = (state.hintSeq || 0) + 1; // 使上一句在途的参考建议请求失效
       $('#refBox').hidden = true; // 推进到下一句时清空旧参考建议，避免停留在上一句
+      $('#refBox').innerHTML = '';
       if (data.next.speaker === 'task') {
         // 诊前接入任务卡（如原则阐述）：不进气泡，直接更新待办与输入提示
         state.pending = {original: data.next.text, round: data.next.round};
@@ -1286,13 +1294,16 @@ function renderHint(box, data, tip) {
 // ─── 参考建议（卡住时给出当下应当说的译文）───
 async function askHint() {
   if (!state.sessionId) return;
+  const seq = state.hintSeq || 0;
+  const sid = state.sessionId;
   $('#hintBtn').disabled = true;
   try {
     const resp = await fetch('/api/drill/hint', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({sessionId: state.sessionId}),
+      body: JSON.stringify({sessionId: sid}),
     });
     const data = await resp.json();
+    if (seq !== (state.hintSeq || 0) || sid !== state.sessionId) return; // 话轮已推进，丢弃过期建议
     if (!resp.ok) { const m = friendlyError(data.error || ('HTTP ' + resp.status)); setStatus('出错：' + m); showAlert('出错：' + m); return; }
     renderHint($('#refBox'), data, '正式口译中应先尝试自己翻译');
   } finally {
