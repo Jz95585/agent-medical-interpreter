@@ -284,6 +284,13 @@ test('英文 ASR 小写规范化、拼写/拆分/多词/英美式纠偏与日常
   assert.equal(casualCorr.corrections.length, 0);
   const casualHits = matchTerms(casualCorr.correctedText, {limit: 10});
   assert.equal(casualHits.length, 0, '日常英文不得误命中术语缩写：' + JSON.stringify(casualHits.map(x => `${x.zh}(${x.en})`)));
+
+  // 4) 合法医学词保护：creatinine 不得被误纠偏成 proteinuria，同时 protonuria 正常纠偏为 proteinuria
+  const creat = correctMedicalText('You have elevated creatinine in protonuria.');
+  assert.ok(creat.correctedText.includes('creatinine'), '合法词 creatinine 不得被覆盖：' + creat.correctedText);
+  assert.ok(creat.correctedText.includes('proteinuria'), '错拼词 protonuria 应纠偏为 proteinuria：' + creat.correctedText);
+  const creatHits = matchTerms(creat.correctedText, {limit: 10}).map(x => x.zh);
+  assert.ok(creatHits.includes('肾功能') && creatHits.includes('蛋白尿'), '应同时命中肾功能与蛋白尿：' + creatHits.join('、'));
 });
 
 test('扩充多专科词库（19,800+ 含中医）与手动查词/修正术语 API + UI 契约', async t => {

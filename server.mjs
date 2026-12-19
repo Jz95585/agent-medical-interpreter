@@ -129,12 +129,51 @@ async function isAsrAlive(asrPort) {
   }
 }
 
-function runPython(pyBin, scriptPath, extraEnv = {}) {
+function runPython(pyBin, scriptPath, extraEnv = {}, scriptArgs = []) {
   return new Promise(resolve => {
-    const p = spawn(pyBin, [scriptPath], {cwd: base, env: {...process.env, ...extraEnv}, stdio: 'inherit'});
+    const p = spawn(pyBin, [scriptPath, ...scriptArgs], {cwd: base, env: {...process.env, ...extraEnv}, stdio: 'inherit'});
     p.on('error', err => resolve({ok: false, error: err.message}));
     p.on('close', code => resolve({ok: code === 0, code}));
   });
+}
+
+const ASR_ENGINE_FILES = {
+  'qwen3-asr': {
+    dir: path.join(base, 'models', 'qwen3-asr-0.6b-int8'),
+    files: ['conv_frontend.onnx', 'encoder.int8.onnx', 'decoder.int8.onnx', path.join('tokenizer', 'vocab.json')],
+    desc: 'Qwen3-ASR-0.6B (INT8, ~941MB)',
+  },
+  'funasr-nano': {
+    dir: path.join(base, 'models', 'funasr-nano-int8'),
+    files: ['encoder_adaptor.int8.onnx', 'llm.int8.onnx', 'embedding.int8.onnx', path.join('Qwen3-0.6B', 'vocab.json')],
+    desc: 'Fun-ASR-Nano (INT8, ~963MB)',
+  },
+  'sense-voice': {
+    dir: path.join(base, 'models', 'sense-voice-int8'),
+    files: ['model.int8.onnx', 'tokens.txt'],
+    desc: 'SenseVoiceSmall (INT8, ~226MB)',
+  },
+};
+
+function isEngineReady(eng, customDir = '') {
+  const spec = ASR_ENGINE_FILES[eng];
+  if (!spec) return false;
+  const dir = customDir || spec.dir;
+  return spec.files.every(rel => fs.existsSync(path.join(dir, rel)));
+}
+
+function resolveDesiredAsrEngine() {
+  const raw = String(process.env.ASR_ENGINE || 'auto').trim().toLowerCase();
+  const aliases = {'qwen3': 'qwen3-asr', 'qwen3-asr-0.6b': 'qwen3-asr', 'funasr': 'funasr-nano', 'sensevoice': 'sense-voice'};
+  const eng = aliases[raw] || raw;
+  const customDir = String(process.env.ASR_MODEL_DIR || '').trim();
+  if (eng === 'auto') {
+    for (const cand of ['qwen3-asr', 'funasr-nano', 'sense-voice']) {
+      if (isEngineReady(cand, customDir)) return cand;
+    }
+    return 'qwen3-asr';
+  }
+  return ASR_ENGINE_FILES[eng] ? eng : 'qwen3-asr';
 }
 
 async function startManagedAsr() {
@@ -150,21 +189,23 @@ async function startManagedAsr() {
   }
 
   const pyBin = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
-  const modelDir = process.env.ASR_MODEL_DIR || path.join(base, 'models', 'sense-voice-int8');
-  const modelReady = fs.existsSync(path.join(modelDir, 'model.int8.onnx')) && fs.existsSync(path.join(modelDir, 'tokens.txt'));
+  const desiredEngine = resolveDesiredAsrEngine();
+  const spec = ASR_ENGINE_FILES[desiredEngine];
+  const customDir = String(process.env.ASR_MODEL_DIR || '').trim();
+  const modelReady = isEngineReady(desiredEngine, customDir);
 
   if (!modelReady) {
-    console.log('[asr-host] 未检测到本地离线 ASR 模型，正在自动下载 SenseVoiceSmall (INT8, ~226MB)…');
-    const dl = await runPython(pyBin, path.join(base, 'scripts', 'download-asr-model.py'));
+    console.log(`[asr-host] 未检测到本地离线 ASR 模型，正在自动下载 ${spec.desc}（优先走 hf-mirror.com）…`);
+    const dl = await runPython(pyBin, path.join(base, 'scripts', 'download-asr-model.py'), {}, ['--engine', desiredEngine]);
     if (!dl.ok) {
-      console.error('[asr-host] 自动下载离线 ASR 模型失败（不影响主演练台运行），可稍后手动执行：npm run asr:download');
+      console.error(`[asr-host] 自动下载离线 ASR 模型失败（不影响主演练台运行），可稍后手动执行：npm run asr:download`);
       return;
     }
   }
 
   const child = spawn(pyBin, [path.join(base, 'scripts', 'local-asr.py')], {
     cwd: base,
-    env: {...process.env, LOCAL_ASR_PORT: String(asrPort)},
+    env: {...process.env, LOCAL_ASR_PORT: String(asrPort), ASR_ENGINE: desiredEngine},
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   managedAsrProc = child;

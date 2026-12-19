@@ -36,7 +36,8 @@ DRY_RUN=0
 RUBRIC_PUBLIC=0        # 0 = 量规后台运行，访客看不到也调不到
 
 # Copilot 现场辅助听本机离线 ASR（对外仍只需开放主服务 8790，8791 为本机内部端口）
-AUTO_START_ASR=1       # npm start 自动检测/下载 226MB 模型并联动启动 scripts/local-asr.py；设 0 关闭
+AUTO_START_ASR=1       # npm start 自动检测/下载离线模型并联动启动 scripts/local-asr.py；设 0 关闭
+ASR_ENGINE=qwen3-asr   # 推荐 qwen3-asr（~941MB，需 ≥4GB 内存）；2G 轻量机请改为 sense-voice（~226MB）
 LOCAL_ASR_PORT=8791    # 内部通信端口，可按需修改
 ```
 
@@ -94,8 +95,8 @@ Cloudflare Tunnel 同理（`cloudflared tunnel --url http://127.0.0.1:8790`）�
    curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
    sudo apt-get install -y nodejs python3-pip
    sudo npm i -g pm2
-   # 可选：启用 Copilot 现场本机离线语音识别（SenseVoiceSmall INT8，纯 CPU 实时跑，音频 0 字节出本机）
-   pip3 install sherpa-onnx numpy
+   # 可选：启用 Copilot 现场本机离线语音识别（纯 CPU 实时跑，音频 0 字节出本机；需 sherpa-onnx >= 2.0）
+   pip3 install -U sherpa-onnx numpy
    ```
 3. **拉代码**：
    ```bash
@@ -103,7 +104,7 @@ Cloudflare Tunnel 同理（`cloudflared tunnel --url http://127.0.0.1:8790`）�
    cd agent-medical-interpreter
    ```
    项目没有 Node 第三方依赖，**不需要 `npm install`**。`.env` 在服务器上手动创建，内容见第 0 步。
-   > 关于离线 ASR 模型：226 MB 的 `model.int8.onnx` 超过 GitHub 单文件 100 MB 上限，不在仓库内。首次运行 `npm start`（或 `pm2 start server.mjs`）且 `AUTO_START_ASR=1` 时，服务会自动从 HuggingFace / `hf-mirror.com` 下载到 `models/sense-voice-int8/` 并自动拉起边车；也可预先执行 `npm run asr:download` 手动下载。防火墙**只需开放 8790 一个端口**，`8791` 仅用于本机 `127.0.0.1` 内部通信。
+   > 关于离线 ASR 模型：模型文件超过 GitHub 单文件 100 MB 上限，不在仓库内。首次运行 `npm start`（或 `pm2 start server.mjs`）且 `AUTO_START_ASR=1` 时，服务会自动优先从 `hf-mirror.com` / HuggingFace 下载并拉起边车（默认 **Qwen3-ASR-0.6B INT8**，约 941 MB，纯 CPU 约 3× 实时且英文医学词识别准确；若服务器仅 2 GB 内存，在 `.env` 设 `ASR_ENGINE=sense-voice` 自动改用 226 MB 轻量版）。也可预先执行 `python3 scripts/download-asr-model.py --engine qwen3-asr` 手动下载。防火墙**只需开放 8790 一个端口**，`8791` 仅用于本机 `127.0.0.1` 内部通信。
 4. **先自检，再启动**：
    ```bash
    npm test                 # 干跑模式，不消耗额度

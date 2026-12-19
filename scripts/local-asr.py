@@ -2,7 +2,10 @@
 """
 本机离线语音识别边车服务（Local Offline ASR Sidecar）
 - 仅监听 127.0.0.1（默认端口 8791），音频 0 字节离开本机，满足医疗现场伦理合规；
-- 基于 sherpa-onnx + SenseVoiceSmall (INT8)，普通电脑 CPU 即可实时转写中/英/日/韩/粤语；
+- 基于 sherpa-onnx，支持三套纯 CPU 离线引擎（通过环境变量 ASR_ENGINE 选择，默认 auto 优先 qwen3-asr）：
+  1) qwen3-asr   : Qwen3-ASR-0.6B (INT8, ~941MB) —— 52 语种 + 强中英医学词汇 + 原生大小写与标点（推荐）
+  2) funasr-nano : Fun-ASR-Nano (INT8, ~963MB)  —— 31 语种/方言 + 动态热词偏置（纯 CPU 备选）
+  3) sense-voice : SenseVoiceSmall (INT8, ~226MB) —— 低内存兜底（2核2G 服务器可用）
 - 内置离线医学/药物白名单同音纠错后处理（加载 data/glossary.json + data/medical-lexicon.json + data/pinyin-map.json），
   针对 3+ 字专业医学/药物术语与核心 2 字临床词做毫秒级纠偏，不误伤常规对话；
 - 直接接收 16kHz 单声道 16-bit WAV（由前端 Web Audio API 录制），零 ffmpeg 依赖；
@@ -21,9 +24,36 @@ import sherpa_onnx
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, "data")
-MODEL_DIR = os.environ.get("ASR_MODEL_DIR") or os.path.join(ROOT, "models", "sense-voice-int8")
+MODELS_DIR = os.path.join(ROOT, "models")
 PORT = int(os.environ.get("LOCAL_ASR_PORT") or 8791)
 NUM_THREADS = int(os.environ.get("ASR_THREADS") or max(2, min(4, os.cpu_count() or 2)))
+ASR_ENGINE_ENV = (os.environ.get("ASR_ENGINE") or "auto").strip().lower()
+ASR_HOTWORDS = (os.environ.get("ASR_HOTWORDS") or "").strip()
+
+ENGINE_SPECS = {
+    "qwen3-asr": {
+        "dir": os.path.join(MODELS_DIR, "qwen3-asr-0.6b-int8"),
+        "required": ["conv_frontend.onnx", "encoder.int8.onnx", "decoder.int8.onnx", os.path.join("tokenizer", "vocab.json")],
+        "tag": "sherpa-onnx-qwen3-asr-0.6b-int8",
+        "label": "Qwen3-ASR-0.6B (INT8)",
+    },
+    "funasr-nano": {
+        "dir": os.path.join(MODELS_DIR, "funasr-nano-int8"),
+        "required": ["encoder_adaptor.int8.onnx", "llm.int8.onnx", "embedding.int8.onnx", os.path.join("Qwen3-0.6B", "vocab.json")],
+        "tag": "sherpa-onnx-funasr-nano-int8",
+        "label": "Fun-ASR-Nano (INT8)",
+    },
+    "sense-voice": {
+        "dir": os.path.join(MODELS_DIR, "sense-voice-int8"),
+        "required": ["model.int8.onnx", "tokens.txt"],
+        "tag": "sherpa-onnx-sense-voice-int8",
+        "label": "SenseVoiceSmall (INT8)",
+    },
+}
+
+ACTIVE_ENGINE = "qwen3-asr"
+ACTIVE_ENGINE_TAG = ENGINE_SPECS["qwen3-asr"]["tag"]
+MODEL_DIR = os.environ.get("ASR_MODEL_DIR") or ENGINE_SPECS["qwen3-asr"]["dir"]
 
 CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
 PURE_CJK_RE = re.compile(r"^[\u4e00-\u9fff]+$")
@@ -190,22 +220,93 @@ class MedicalCorrector:
         return fixed, corrections
 
 
-def load_recognizer():
-    model_path = os.path.join(MODEL_DIR, "model.int8.onnx")
-    tokens_path = os.path.join(MODEL_DIR, "tokens.txt")
-    if not os.path.exists(model_path) or not os.path.exists(tokens_path):
-        print(f"[error] 未找到离线 ASR 模型文件：{model_path}", file=sys.stderr)
-        print("请先运行：python scripts/download-asr-model.py", file=sys.stderr)
+def is_engine_ready(engine_name: str, model_dir: str = "") -> bool:
+    spec = ENGINE_SPECS.get(engine_name)
+    if not spec:
+        return False
+    d = model_dir or spec["dir"]
+    return all(os.path.exists(os.path.join(d, rel)) for rel in spec["required"])
+
+
+def resolve_engine(requested: str = "") -> tuple[str, str]:
+    raw = (requested or ASR_ENGINE_ENV or "auto").strip().lower()
+    aliases = {
+        "qwen3": "qwen3-asr",
+        "qwen3-asr-0.6b": "qwen3-asr",
+        "funasr": "funasr-nano",
+        "sensevoice": "sense-voice",
+    }
+    eng = aliases.get(raw, raw)
+    custom_dir = (os.environ.get("ASR_MODEL_DIR") or "").strip()
+    if eng == "auto":
+        if custom_dir:
+            for cand in ("qwen3-asr", "funasr-nano", "sense-voice"):
+                if is_engine_ready(cand, custom_dir):
+                    return cand, custom_dir
+        for cand in ("qwen3-asr", "funasr-nano", "sense-voice"):
+            if is_engine_ready(cand):
+                return cand, ENGINE_SPECS[cand]["dir"]
+        return "qwen3-asr", custom_dir or ENGINE_SPECS["qwen3-asr"]["dir"]
+    if eng not in ENGINE_SPECS:
+        print(f"[error] 不支持的 ASR_ENGINE：{raw}（可选：auto, qwen3-asr, funasr-nano, sense-voice）", file=sys.stderr)
         sys.exit(1)
-    print(f"[asr] 正在加载离线 SenseVoice 模型（threads={NUM_THREADS}）：{MODEL_DIR}", flush=True)
-    rec = sherpa_onnx.OfflineRecognizer.from_sense_voice(
-        model=model_path,
-        tokens=tokens_path,
-        num_threads=NUM_THREADS,
-        use_itn=True,
-        debug=False,
-    )
-    print("[asr] 模型加载完成，就绪。", flush=True)
+    return eng, custom_dir or ENGINE_SPECS[eng]["dir"]
+
+
+def load_recognizer():
+    global ACTIVE_ENGINE, ACTIVE_ENGINE_TAG, MODEL_DIR
+    eng, mdir = resolve_engine()
+    spec = ENGINE_SPECS[eng]
+    ACTIVE_ENGINE = eng
+    ACTIVE_ENGINE_TAG = spec["tag"]
+    MODEL_DIR = mdir
+
+    if not is_engine_ready(eng, mdir):
+        print(f"[error] 未找到离线 ASR 模型文件（engine={eng}）：{mdir}", file=sys.stderr)
+        print(f"请先运行：python scripts/download-asr-model.py --engine {eng}", file=sys.stderr)
+        sys.exit(1)
+
+    print(f"[asr] 正在加载离线 {spec['label']} 模型（threads={NUM_THREADS}）：{mdir}", flush=True)
+    if eng == "qwen3-asr":
+        if not hasattr(sherpa_onnx.OfflineRecognizer, "from_qwen3_asr"):
+            print("[error] 当前 sherpa-onnx 版本不支持 Qwen3-ASR，请升级：pip install -U sherpa-onnx", file=sys.stderr)
+            sys.exit(1)
+        rec = sherpa_onnx.OfflineRecognizer.from_qwen3_asr(
+            conv_frontend=os.path.join(mdir, "conv_frontend.onnx"),
+            encoder=os.path.join(mdir, "encoder.int8.onnx"),
+            decoder=os.path.join(mdir, "decoder.int8.onnx"),
+            tokenizer=os.path.join(mdir, "tokenizer"),
+            num_threads=NUM_THREADS,
+            provider="cpu",
+            max_new_tokens=int(os.environ.get("ASR_MAX_NEW_TOKENS") or 96),
+            hotwords=ASR_HOTWORDS,
+            debug=False,
+        )
+    elif eng == "funasr-nano":
+        if not hasattr(sherpa_onnx.OfflineRecognizer, "from_funasr_nano"):
+            print("[error] 当前 sherpa-onnx 版本不支持 Fun-ASR-Nano，请升级：pip install -U sherpa-onnx", file=sys.stderr)
+            sys.exit(1)
+        rec = sherpa_onnx.OfflineRecognizer.from_funasr_nano(
+            encoder_adaptor=os.path.join(mdir, "encoder_adaptor.int8.onnx"),
+            llm=os.path.join(mdir, "llm.int8.onnx"),
+            embedding=os.path.join(mdir, "embedding.int8.onnx"),
+            tokenizer=os.path.join(mdir, "Qwen3-0.6B"),
+            num_threads=NUM_THREADS,
+            provider="cpu",
+            max_new_tokens=int(os.environ.get("ASR_MAX_NEW_TOKENS") or 128),
+            hotwords=ASR_HOTWORDS,
+            itn=True,
+            debug=False,
+        )
+    else:
+        rec = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+            model=os.path.join(mdir, "model.int8.onnx"),
+            tokens=os.path.join(mdir, "tokens.txt"),
+            num_threads=NUM_THREADS,
+            use_itn=True,
+            debug=False,
+        )
+    print(f"[asr] 模型加载完成（{ACTIVE_ENGINE_TAG}），就绪。", flush=True)
     return rec
 
 
@@ -264,7 +365,12 @@ def normalize_english_case(text: str) -> str:
 
 
 def clean_text(raw: str) -> str:
-    return normalize_english_case(TAG_RE.sub("", raw or "").strip())
+    s = raw or ""
+    # Qwen3-ASR 偶发输出语种前缀与 <asr_text> 分隔符，截断仅保留转写正文
+    if "<asr_text>" in s:
+        s = s.split("<asr_text>")[-1]
+    s = TAG_RE.sub("", s).strip()
+    return normalize_english_case(s)
 
 
 RECOGNIZER = None
@@ -287,7 +393,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.split("?")[0] == "/health":
             return self._send_json({
                 "ok": True,
-                "engine": "sherpa-onnx-sense-voice-int8",
+                "engine": ACTIVE_ENGINE_TAG,
+                "engineName": ACTIVE_ENGINE,
                 "modelDir": MODEL_DIR,
                 "lexiconSize": CORRECTOR.lexicon_size if CORRECTOR else 0,
                 "pinyinSize": len(CORRECTOR.pinyin_map) if CORRECTOR else 0,
@@ -321,7 +428,7 @@ class Handler(BaseHTTPRequestHandler):
                 "rawText": raw_text,
                 "corrections": corrections,
                 "duration": round(len(samples) / sr, 2),
-                "engine": "sherpa-onnx-sense-voice-int8",
+                "engine": ACTIVE_ENGINE_TAG,
             })
         except Exception as e:
             return self._send_json({"error": f"本地语音识别失败：{e}"}, 500)

@@ -362,6 +362,7 @@ function buildIndex() {
   const enSingleByLen = new Map();    // len -> Entry[]
   const enSingleByPh = new Map();     // phoneticPrefix(2) -> Entry[]
   const enSingleExact = new Map();    // stemmed word -> Entry
+  const enKnownWords = new Set();     // 全部词库中出现过的合法英文医学词（避免被误纠偏成别的词）
   const enPhraseByPh = new Map();     // 关键锚点词的音近前缀 -> PhraseEntry[]
   let sourcesMeta = {};
   let maxZhLen = 2;
@@ -434,6 +435,10 @@ function buildIndex() {
       if (!enMap.has(entry._enNorm)) enMap.set(entry._enNorm, entry);
       const stemmedKey = entry._enWords.map(stemEnWord).join(' ');
       if (stemmedKey && !enMap.has(stemmedKey)) enMap.set(stemmedKey, entry);
+      for (const w of entry._enWords) {
+        const sw = stemEnWord(w.replace(/[^a-z]/g, ''));
+        if (sw.length >= 4) enKnownWords.add(sw);
+      }
       if (entry._enWords.length > maxEnWords) maxEnWords = Math.min(6, entry._enWords.length);
       if (entry._enWords.length === 1) {
         addEnSingle(entry, entry._enWords[0]);
@@ -551,7 +556,7 @@ function buildIndex() {
 
   INDEX = {
     list, zhMap, enMap, aliasMap, phoneticMap,
-    enSingleEntries, enSingleByLen, enSingleByPh, enSingleExact, enPhraseByPh,
+    enSingleEntries, enSingleByLen, enSingleByPh, enSingleExact, enKnownWords, enPhraseByPh,
     sourcesMeta, maxZhLen, maxEnWords, stats,
   };
   return INDEX;
@@ -603,7 +608,7 @@ const EN_ASR_DIRECT_FIX = {
 function findBestSingleEnMatch(rawTok, idx, dept = '', minSim = 0.68) {
   const norm = stemEnWord(String(rawTok || '').toLowerCase().replace(/[^a-z]/g, ''));
   if (norm.length < 4 || EN_COMMON_STOPWORDS.has(norm)) return null;
-  if (idx.enSingleExact.has(norm)) return null; // 已精确命中无需纠偏
+  if (idx.enSingleExact.has(norm) || idx.enKnownWords.has(norm)) return null; // 已是词库中合法医学词，无需纠偏
 
   // 0. 直通纠偏表（零开销，解决严重吞音词）
   const direct = EN_ASR_DIRECT_FIX[norm] || EN_ASR_DIRECT_FIX[String(rawTok || '').toLowerCase()];
