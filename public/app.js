@@ -1280,15 +1280,173 @@ async function submitHumanScores() {
   $('#humanBox').hidden = true;
 }
 
-// 参考建议渲染：主参考译文 + 术语/句型/医学/流程四角度
+// 参考建议弹窗偏好（仅看参考译文 / 展开完整参考建议、单模块折叠态、拖拽尺寸）
+const HINT_PREFS_KEY = 'ami_hint_prefs_v1';
+function loadHintPrefs() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HINT_PREFS_KEY) || '{}');
+    return {
+      expanded: raw.expanded !== false, // 默认展开完整参考建议，可一键切换“仅看参考译文”
+      angles: (raw.angles && typeof raw.angles === 'object') ? raw.angles : {},
+      width: Number(raw.width) || 0,
+      height: Number(raw.height) || 0,
+    };
+  } catch {
+    return {expanded: true, angles: {}, width: 0, height: 0};
+  }
+}
+function saveHintPrefs(prefs) {
+  try { localStorage.setItem(HINT_PREFS_KEY, JSON.stringify(prefs)); } catch { /* ignore */ }
+}
+const hintPrefs = loadHintPrefs();
+
+function applyHintBoxSize(box) {
+  if (!box) return;
+  const maxW = box.parentElement ? Math.max(260, box.parentElement.clientWidth - 2) : 0;
+  const maxH = Math.max(160, Math.round(window.innerHeight * 0.58));
+  if (hintPrefs.width >= 260) {
+    box.style.width = (maxW ? Math.min(hintPrefs.width, maxW) : hintPrefs.width) + 'px';
+  } else {
+    box.style.width = '';
+  }
+  if (hintPrefs.height >= 84) {
+    box.style.height = Math.min(hintPrefs.height, maxH) + 'px';
+  } else {
+    box.style.height = '';
+  }
+}
+
+function bindHintBoxResize(box, resetBtn) {
+  box.querySelectorAll('.refResizeHandle').forEach(handle => {
+    handle.onpointerdown = (ev) => {
+      ev.preventDefault();
+      const edge = handle.dataset.edge || 'se';
+      const rect = box.getBoundingClientRect();
+      const startX = ev.clientX;
+      const startY = ev.clientY;
+      const startW = rect.width;
+      const startH = rect.height;
+      const maxW = box.parentElement ? Math.max(260, box.parentElement.clientWidth - 2) : window.innerWidth - 40;
+      const maxH = Math.max(180, Math.round(window.innerHeight * 0.58));
+      box.classList.add('resizing');
+      try { handle.setPointerCapture(ev.pointerId); } catch { /* ignore */ }
+
+      const onMove = (e) => {
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (edge === 'e' || edge === 'se') {
+          const w = Math.max(260, Math.min(maxW, Math.round(startW + dx)));
+          box.style.width = w + 'px';
+          hintPrefs.width = w;
+        }
+        if (edge === 's' || edge === 'se') {
+          const h = Math.max(84, Math.min(maxH, Math.round(startH + dy)));
+          box.style.height = h + 'px';
+          hintPrefs.height = h;
+        }
+        if (edge === 'n') {
+          const h = Math.max(84, Math.min(maxH, Math.round(startH - dy)));
+          box.style.height = h + 'px';
+          hintPrefs.height = h;
+        }
+        if (resetBtn) resetBtn.hidden = !(hintPrefs.width || hintPrefs.height);
+      };
+      const onUp = () => {
+        box.classList.remove('resizing');
+        handle.removeEventListener('pointermove', onMove);
+        handle.removeEventListener('pointerup', onUp);
+        handle.removeEventListener('pointercancel', onUp);
+        saveHintPrefs(hintPrefs);
+      };
+      handle.addEventListener('pointermove', onMove);
+      handle.addEventListener('pointerup', onUp);
+      handle.addEventListener('pointercancel', onUp);
+    };
+  });
+}
+
+// 参考建议渲染：主参考译文 + 可折叠四角度（术语/句型/医学/流程）+ 一键切换“仅看参考译文” + 拖拽边框调大小
 function renderHint(box, data, tip) {
   const a = data.angles || {};
-  const rows = [['术语', a.terminology], ['句型', a.idiom], ['医学', a.medical], ['流程', a.workflow]]
-    .filter(x => x[1])
-    .map(([k, v]) => `<div class="angleRow"><b>${k}</b>${v}</div>`).join('');
-  box.innerHTML = `<span class="tag">参考建议（${data.targetLang}，${tip}）</span>` +
-    `<div class="angleMain">${data.reference}</div>` + rows;
+  const modules = [
+    {key: 'terminology', label: '术语', text: String(a.terminology || '').trim()},
+    {key: 'idiom', label: '句型', text: String(a.idiom || '').trim()},
+    {key: 'medical', label: '医学', text: String(a.medical || '').trim()},
+    {key: 'workflow', label: '流程', text: String(a.workflow || '').trim()},
+  ].filter(m => m.text);
+  const hasAngles = modules.length > 0;
+  const expanded = Boolean(hintPrefs.expanded);
+  const toggleText = expanded
+    ? '仅看参考译文 ▴'
+    : `展开完整参考建议 (${modules.length}) ▾`;
+
+  const angleHtml = hasAngles
+    ? `<div class="refAnglesWrap"${expanded ? '' : ' hidden'}>${modules.map(m => {
+        const isOpen = hintPrefs.angles[m.key] !== false;
+        const preview = m.text.length > 36 ? m.text.slice(0, 36) + '…' : m.text;
+        return `<details class="refAngleDetails" data-angle="${m.key}"${isOpen ? ' open' : ''}>
+          <summary><span class="refAngleBadge">${m.label}</span><span class="refAnglePreview">${esc(preview)}</span></summary>
+          <div class="refAngleContent">${esc(m.text)}</div>
+        </details>`;
+      }).join('')}</div>`
+    : '';
+
+  const hasCustomSize = Boolean(hintPrefs.width || hintPrefs.height);
+  box.innerHTML = `<div class="refResizeHandle" data-edge="n" title="上下拖拽边框调整高度"></div>
+    <div class="refResizeHandle" data-edge="s" title="上下拖拽边框调整高度"></div>
+    <div class="refResizeHandle" data-edge="e" title="左右拖拽边框调整宽度"></div>
+    <div class="refResizeHandle" data-edge="se" title="拖拽右下角自由调整宽高"></div>
+    <div class="refBoxHead">
+      <span class="tag">💡 参考建议（${esc(data.targetLang || '')}，${esc(tip)}）</span>
+      <div class="refBoxActions">
+        ${hasAngles ? `<button type="button" class="refCtrlBtn${expanded ? '' : ' active'}" data-act="toggle-mode" title="在“仅看参考译文”与“展开完整参考建议”间切换">${toggleText}</button>` : ''}
+        <button type="button" class="refCtrlBtn" data-act="reset-size" title="恢复默认弹窗大小"${hasCustomSize ? '' : ' hidden'}>↺ 重置大小</button>
+        <button type="button" class="refCtrlBtn" data-act="close-hint" title="收起参考建议">✕</button>
+      </div>
+    </div>
+    <div class="refBoxBody">
+      <div class="angleMain">${esc(data.reference || '')}</div>
+      ${angleHtml}
+    </div>`;
   box.hidden = false;
+  applyHintBoxSize(box);
+
+  const resetBtn = box.querySelector('[data-act="reset-size"]');
+  bindHintBoxResize(box, resetBtn);
+
+  const toggleBtn = box.querySelector('[data-act="toggle-mode"]');
+  const anglesWrap = box.querySelector('.refAnglesWrap');
+  if (toggleBtn && anglesWrap) {
+    toggleBtn.onclick = () => {
+      hintPrefs.expanded = !hintPrefs.expanded;
+      anglesWrap.hidden = !hintPrefs.expanded;
+      toggleBtn.classList.toggle('active', !hintPrefs.expanded);
+      toggleBtn.textContent = hintPrefs.expanded
+        ? '仅看参考译文 ▴'
+        : `展开完整参考建议 (${modules.length}) ▾`;
+      saveHintPrefs(hintPrefs);
+    };
+  }
+  box.querySelectorAll('.refAngleDetails').forEach(det => {
+    det.addEventListener('toggle', () => {
+      hintPrefs.angles[det.dataset.angle] = det.open;
+      saveHintPrefs(hintPrefs);
+    });
+  });
+  if (resetBtn) {
+    resetBtn.onclick = () => {
+      hintPrefs.width = 0;
+      hintPrefs.height = 0;
+      box.style.width = '';
+      box.style.height = '';
+      resetBtn.hidden = true;
+      saveHintPrefs(hintPrefs);
+    };
+  }
+  const closeBtn = box.querySelector('[data-act="close-hint"]');
+  if (closeBtn) {
+    closeBtn.onclick = () => { box.hidden = true; };
+  }
 }
 
 // ─── 参考建议（卡住时给出当下应当说的译文）───
@@ -1329,6 +1487,8 @@ async function startM2() {
   lockTtsProfileFromPatient(data.patientInfo);
   setStatus(`患者：${data.patientInfo.name}（${data.patientInfo.age}岁 · ${data.patientInfo.country} · ${data.patientInfo.personality}）· 评分量规【医护英语沟通】满分 100`);
   $('#inputHintM2').textContent = `请你以医生身份先开口（${data.settings.patientLanguage}）：${data.openingGuide}`;
+  $('#refBoxM2').hidden = true;
+  $('#refBoxM2').innerHTML = '';
   $('#inputBoxM2').hidden = false;
   $('#utteranceInput').value = '';
 }
@@ -1365,6 +1525,8 @@ async function submitM2() {
       pushVisualAids(data.visualAids, {appendInline: true});
     }
     $('#utteranceInput').value = '';
+    $('#refBoxM2').hidden = true;
+    $('#refBoxM2').innerHTML = '';
     $('#inputHintM2').textContent = '继续以医生身份回应（卡住可点参考建议）。';
   } finally {
     state.running = false;
