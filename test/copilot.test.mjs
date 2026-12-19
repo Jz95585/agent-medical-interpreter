@@ -343,7 +343,7 @@ test('扩充多专科词库（19,800+ 含中医）与手动查词/修正术语 A
   assert.ok(asrData.text.includes('CT'), 'ASR 输出应保留大写 CT 缩写：' + asrData.text);
   assert.ok(asrData.text.includes('hypertension'), 'ASR 输出应自动纠偏英文疾病：' + asrData.text);
 
-  // 3) 前端手动查词与单句字幕修正 UI 契约
+  // 3) 前端手动查词、单句字幕修正与可折叠多维术语卡 UI 契约
   const pubDir = path.resolve('public');
   const html = fs.readFileSync(path.join(pubDir, 'index.html'), 'utf8');
   const js = fs.readFileSync(path.join(pubDir, 'app.js'), 'utf8');
@@ -352,4 +352,38 @@ test('扩充多专科词库（19,800+ 含中医）与手动查词/修正术语 A
   assert.ok(js.includes('/api/copilot/search?'));
   assert.ok(js.includes('openCopilotSubEditor'));
   assert.ok(js.includes('copilotSubEditBtn'));
+  assert.ok(js.includes('class="termMore"') && js.includes('termIpa') && js.includes('termRelBtn'));
+  assert.ok(js.includes('/api/copilot/term-detail'));
+});
+
+test('术语通俗化多维扩展：IPA 音标、病因/并发症/同类关联术语离线覆盖与长尾按需补充', async t => {
+  const stats = glossaryStats();
+  assert.ok(stats.total >= 22000, '37 本教材融合词库应 >= 22,000 条，实际：' + stats.total);
+  assert.ok(stats.richCount >= 400, '离线多维精编词条应 >= 400 条，实际：' + stats.richCount);
+
+  // 1) Tier 1 核心词具备完整维度：音标 + 通俗中英 + 病因 + 并发症 + 关联术语
+  const hits = matchTerms('患者出现肾绞痛和血尿，怀疑输尿管结石', {dept: '泌尿外科', role: 'interpreter'});
+  const colic = hits.find(x => x.zh === '肾绞痛');
+  assert.ok(colic, '应命中肾绞痛');
+  assert.ok(colic.phonetic && colic.phonetic.startsWith('/'), '应包含 IPA 音标：' + colic.phonetic);
+  assert.ok(colic.plainZh.length >= 8 && colic.plainEn.length >= 8, '应包含通俗中英解释');
+  assert.ok(colic.causes.length >= 8, '应包含起病原因：' + colic.causes);
+  assert.ok(colic.complications.length >= 8, '应包含并发症/风险：' + colic.complications);
+  assert.ok(Array.isArray(colic.relatedTerms) && colic.relatedTerms.length >= 2, '应包含同类关联术语');
+  assert.equal(colic.hasRichDetail, true);
+
+  // 2) 长尾 Tier 2 词条自动兜底：非空通俗提示 + 本地关联术语 + 离线 IPA 音标
+  const longTail = searchGlossary('acute appendicitis', {limit: 5}).find(x => x.zh === '急性阑尾炎');
+  assert.ok(longTail, '应检出急性阑尾炎');
+  assert.ok(longTail.plainZh.length >= 8, '长尾词也应有非空通俗解释');
+  assert.ok(longTail.phonetic.startsWith('/'), '应具备离线 IPA 音标：' + longTail.phonetic);
+  assert.ok(longTail.relatedTerms.length >= 2, '应具备本地推断或精编同类关联术语');
+
+  // 3) POST /api/copilot/term-detail 端到端（干跑模式返回完整多维解读且仅接收公开词条名）
+  const s = await startServer({DRY_RUN: '1'});
+  t.after(() => s.stop());
+  const rDet = await post(s.base, '/api/copilot/term-detail', {zh: '急性咽炎', en: 'acute pharyngitis', category: '疾病', dept: '耳鼻喉科'});
+  assert.equal(rDet.status, 200);
+  const dDet = await rDet.json();
+  assert.ok(dDet.term.plainZh && dDet.term.causes && dDet.term.complications && dDet.term.phonetic);
 });

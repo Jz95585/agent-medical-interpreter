@@ -7,7 +7,7 @@ import {err, callModel, parseJSON} from './llm.mjs';
 import {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, buildPromptPreview, tutorAnswer, intakeOpenTask, intakeReceptionTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, missingPlaceholders, missingRequiredPlaceholders, missingDefaultPlaceholders, isSameLang} from './agents.mjs';
 import {createTracker} from './turn-state.mjs';
 import {buildPreVisitBrief, assessPatientRisk} from './copilot.mjs';
-import {matchTerms, correctMedicalText, searchGlossary, normalizeEnglishCase, getHotwords, glossarySize, glossaryStats} from './glossary.mjs';
+import {matchTerms, correctMedicalText, searchGlossary, enrichTermDetail, normalizeEnglishCase, getHotwords, glossarySize, glossaryStats} from './glossary.mjs';
 import * as msd from './msd.mjs';
 import {searchEthics, listEthics, ethicsSources} from './ethics.mjs';
 import {searchTextbooks, textbookStats} from './textbook-kb.mjs';
@@ -1131,6 +1131,18 @@ async function route(request, env) {
     if (!q) return json({query: '', count: 0, items: [], glossarySize: glossarySize()});
     const items = searchGlossary(q, {dept, role, limit, category});
     return json({query: q, count: items.length, items, glossarySize: glossarySize()});
+  }
+
+  if (routeName === 'POST /api/copilot/term-detail') {
+    // 严格隐私边界：仅接收单个公开医学词典词条名（不含任何患者信息或对话文本），返回病因/并发症/关联术语并缓存
+    const body = await request.json().catch(() => ({}));
+    const out = await enrichTermDetail(env, {
+      zh: body.zh || '',
+      en: body.en || '',
+      category: body.category || '',
+      dept: body.dept || '',
+    }, request.signal);
+    return json(out);
   }
 
   if (routeName === 'GET /api/copilot/hotwords') {

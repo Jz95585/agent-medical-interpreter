@@ -1985,26 +1985,114 @@ async function toggleCopilotMic() {
   }
 }
 
+function termDimLabels(catKey) {
+  if (catKey === 'drug') return {causes: '主要用途/适应证', complications: '不良反应与禁忌'};
+  if (catKey === 'exam' || catKey === 'procedure') return {causes: '检查/操作目的', complications: '风险与注意事项'};
+  if (catKey === 'anatomy') return {causes: '主要生理功能', complications: '该部位高发疾病'};
+  return {causes: '起病原因', complications: '常见并发症/风险'};
+}
+
+async function enrichCopilotTermOnDemand(termIdx) {
+  const t = state.copilotTerms[termIdx];
+  if (!t || t._enriching) return;
+  t._enriching = true;
+  t._openMore = true;
+  renderCopilotTerms();
+  try {
+    const resp = await fetch('/api/copilot/term-detail', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({zh: t.zh, en: t.en, category: t.category, dept: (t.dept || [])[0] || ''}),
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+    if (data.term) {
+      state.copilotTerms[termIdx] = {...t, ...data.term, _enriching: false, _openMore: true, manualPinned: t.manualPinned};
+      setStatus(`已补充「${t.zh}」的病因、并发症与关联术语（本地已缓存）`);
+    }
+  } catch (e) {
+    t._enriching = false;
+    setStatus('补充词条解读失败：' + e.message);
+  }
+  renderCopilotTerms();
+}
+
+async function openRelatedTermCard(relZh) {
+  if (!relZh) return;
+  try {
+    const params = new URLSearchParams({q: relZh, dept: $('#department')?.value || '', role: state.copilotRole || 'interpreter', limit: '5'});
+    const resp = await fetch('/api/copilot/search?' + params.toString());
+    const data = await resp.json();
+    const items = Array.isArray(data.items) ? data.items : [];
+    const exact = items.find(x => x.zh === relZh) || items[0];
+    if (exact) {
+      state.copilotTerms = [{...exact, manualPinned: true}, ...state.copilotTerms.filter(x => x.zh !== exact.zh)].slice(0, 30);
+      renderCopilotTerms();
+      setStatus(`已跳转关联术语：${exact.zh} / ${exact.en}`);
+    } else {
+      searchCopilotGlossary(relZh);
+    }
+  } catch (e) {
+    setStatus('检索关联术语失败：' + e.message);
+  }
+}
+
 function renderCopilotTerms() {
   const box = $('#copilotTermList');
   if (!state.copilotTerms.length) {
-    box.innerHTML = '<p class="empty">听到医学术语、药物或疾病名称时将自动弹出中英对照与权威出处（已内置 22,800+ 离线双语医学词条）。</p>';
+    box.innerHTML = '<p class="empty">听到医学术语、药物或疾病名称时将自动弹出中英对照、音标与通俗解释（已内置 22,800+ 离线双语医学词条）。</p>';
     return;
   }
   const isDoc = state.copilotRole === 'doctor';
-  box.innerHTML = state.copilotTerms.map(t => `<div class="termCard">
-    <div class="termHead">
-      <span class="termZh">${esc(t.zh)}</span>
-      <span class="termEn">${esc(t.en)}</span>
-      ${t.category ? `<span class="termBadge">${esc(t.category)}</span>` : ''}
-      ${t.manualPinned ? `<span class="termBadge enFix">手动检索</span>` : ''}
-      ${t.corrected ? `<span class="termBadge${/^[a-z]/i.test(t.matchedText || '') ? ' enFix' : ''}">自动纠偏：${esc(t.matchedText)} → ${esc(t.zh)} / ${esc(t.en)}</span>` : ''}
-    </div>
-    ${t.proNote ? `<div class="termNote"><b>专业释义：</b>${esc(t.proNote)}</div>` : ''}
-    ${(t.plainZh || t.plainEn) ? `<div class="termNote"><b>通俗表达：</b>${esc(t.plainZh || '')}${t.plainZh && t.plainEn ? ' / ' : ''}${t.plainEn ? `<i>${esc(t.plainEn)}</i>` : ''}</div>` : ''}
-    ${t.source ? `<div class="termNote" style="color:var(--muted,#666);font-size:12px;">来源：${esc(t.source)}${t.code ? ` · ICD-11 ${esc(t.code)}` : ''}</div>` : ''}
-    ${isDoc && t.doctorTip ? `<div class="termTip">🩺 医生表达参考：${esc(t.doctorTip)}</div>` : ''}
-  </div>`).join('');
+  box.innerHTML = state.copilotTerms.map((t, idx) => {
+    const lbl = termDimLabels(t.categoryKey);
+    const rels = Array.isArray(t.relatedTerms) ? t.relatedTerms : [];
+    const hasPlain = Boolean(t.plainZh || t.plainEn);
+    const moreSummary = t.hasRichDetail
+      ? '展开详情（专业释义 · ' + lbl.causes + ' · ' + lbl.complications + ' · 关联术语）'
+      : '展开详情（专业释义 · 关联术语 · 可补充病因/并发症）';
+    return `<div class="termCard" data-tidx="${idx}">
+      <div class="termHead">
+        <div class="termTitleGroup">
+          <span class="termZh">${esc(t.zh)}</span>
+          <span class="termEn">${esc(t.en)}</span>
+          ${t.phonetic ? `<span class="termIpa">${esc(t.phonetic)}</span>` : ''}
+        </div>
+        <div>
+          ${t.category ? `<span class="termBadge">${esc(t.category)}</span>` : ''}
+          ${t.manualPinned ? `<span class="termBadge enFix">手动检索</span>` : ''}
+          ${t.corrected ? `<span class="termBadge${/^[a-z]/i.test(t.matchedText || '') ? ' enFix' : ''}">自动纠偏：${esc(t.matchedText)} → ${esc(t.zh)}</span>` : ''}
+        </div>
+      </div>
+      ${hasPlain ? `<div class="termPlain"><b>通俗解释：</b>${esc(t.plainZh || '')}${t.plainZh && t.plainEn ? '<br>' : ''}${t.plainEn ? `<i style="color:#475569;">${esc(t.plainEn)}</i>` : ''}</div>` : ''}
+      <details class="termMore"${t._openMore ? ' open' : ''}>
+        <summary>${esc(moreSummary)}</summary>
+        <div class="termMoreBody">
+          ${t.proNote ? `<div class="termNote"><b>专业释义：</b>${esc(t.proNote)}</div>` : ''}
+          ${t.causes ? `<div class="termNote"><b>${esc(lbl.causes)}：</b>${esc(t.causes)}</div>` : ''}
+          ${t.complications ? `<div class="termNote"><b>${esc(lbl.complications)}：</b>${esc(t.complications)}</div>` : ''}
+          ${rels.length ? `<div class="termRelRow"><b>同类关联术语：</b>${rels.map(r => `<button type="button" class="termRelBtn" data-rel="${esc(r)}">${esc(r)}</button>`).join('')}</div>` : ''}
+          ${isDoc && t.doctorTip ? `<div class="termTip">🩺 医生表达参考：${esc(t.doctorTip)}</div>` : ''}
+          ${t.source ? `<div class="termNote" style="color:var(--muted,#666);font-size:11.5px;">来源：${esc(t.source)}${t.code ? ` · ICD-11 ${esc(t.code)}` : ''}</div>` : ''}
+          ${!t.hasRichDetail ? `<button type="button" class="termEnrichBtn" data-enrich="${idx}"${t._enriching ? ' disabled' : ''}>${t._enriching ? '正在生成病因与并发症解读…' : '✨ 补充起病原因与并发症解读（仅查词条，不传对话）'}</button>` : ''}
+        </div>
+      </details>
+    </div>`;
+  }).join('');
+
+  box.querySelectorAll('.termRelBtn').forEach(btn => {
+    btn.onclick = () => openRelatedTermCard(btn.dataset.rel);
+  });
+  box.querySelectorAll('.termEnrichBtn').forEach(btn => {
+    btn.onclick = () => enrichCopilotTermOnDemand(Number(btn.dataset.enrich));
+  });
+  box.querySelectorAll('.termMore').forEach(det => {
+    det.addEventListener('toggle', () => {
+      const card = det.closest('.termCard');
+      const idx = card ? Number(card.dataset.tidx) : -1;
+      if (idx >= 0 && state.copilotTerms[idx]) state.copilotTerms[idx]._openMore = det.open;
+    });
+  });
 }
 
 // ─── 三方共享医学配图视图（对话实时唤起 + 大图灯箱 + 手动查图）───

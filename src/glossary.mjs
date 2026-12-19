@@ -15,11 +15,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {callModel, parseJSON, err} from './llm.mjs';
 
 const DATA_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
 const GLOSSARY_PATH = path.join(DATA_DIR, 'glossary.json');
 const LEXICON_PATH = path.join(DATA_DIR, 'medical-lexicon.json');
 const PINYIN_PATH = path.join(DATA_DIR, 'pinyin-map.json');
+const RICH_PATH = path.join(DATA_DIR, 'glossary-rich.json');
+const IPA_PATH = path.join(DATA_DIR, 'en-ipa-map.json');
+const TERM_CACHE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), '.term_detail_cache.json');
 
 const CATEGORY_LABEL = {
   drug: '药物',
@@ -350,6 +354,91 @@ function formatSourceLabel(srcMeta, item) {
 }
 
 let INDEX = null;
+let IPA_MAP = null;
+let TERM_RUNTIME_CACHE = null;
+
+function loadIpaMap() {
+  if (IPA_MAP) return IPA_MAP;
+  try {
+    IPA_MAP = JSON.parse(fs.readFileSync(IPA_PATH, 'utf8'));
+  } catch {
+    IPA_MAP = {};
+  }
+  return IPA_MAP;
+}
+
+function loadRuntimeTermCache() {
+  if (TERM_RUNTIME_CACHE) return TERM_RUNTIME_CACHE;
+  try {
+    TERM_RUNTIME_CACHE = JSON.parse(fs.readFileSync(TERM_CACHE_PATH, 'utf8'));
+  } catch {
+    TERM_RUNTIME_CACHE = {};
+  }
+  return TERM_RUNTIME_CACHE;
+}
+
+function saveRuntimeTermCache() {
+  try {
+    fs.writeFileSync(TERM_CACHE_PATH, JSON.stringify(loadRuntimeTermCache(), null, 2), 'utf8');
+  } catch { /* ignore read-only fs */ }
+}
+
+// 基于 7,600+ 医学英文 IPA 词表离线拼装标准音标（如 "renal colic" -> "/ˈriːnəl ˈkɒlɪk/"）
+export function composeEnPhonetic(enText) {
+  const clean = String(enText || '').replace(/\([^)]*\)/g, ' ').trim();
+  if (!clean) return '';
+  const words = clean.toLowerCase().match(/[a-z]+/g) || [];
+  if (!words.length || words.length > 6) return '';
+  const map = loadIpaMap();
+  const out = [];
+  let hit = 0;
+  for (const w of words) {
+    const ipa = map[w]
+      || (w.endsWith('s') && map[w.slice(0, -1)] ? map[w.slice(0, -1)] + 'z' : '')
+      || (w.endsWith('es') && map[w.slice(0, -2)] ? map[w.slice(0, -2)] + 'ɪz' : '');
+    if (ipa) {
+      out.push(ipa);
+      hit += 1;
+    } else if (w.length <= 3) {
+      out.push(w);
+    } else {
+      return '';
+    }
+  }
+  if (!hit || hit < Math.ceil(words.length * 0.6)) return '';
+  return `/${out.join(' ')}/`;
+}
+
+function buildFallbackPlainZh(entry) {
+  const catLabel = CATEGORY_LABEL[entry.category] || '医学术语';
+  const d0 = (Array.isArray(entry.dept) && entry.dept[0]) ? entry.dept[0] : '临床';
+  const map = {
+    disease: `${d0}常见相关疾病（英文：${entry.en}），临床沟通中建议结合发病部位与典型症状向患者通俗说明。`,
+    drug: `${d0}常用临床药物（英文：${entry.en}），沟通时需核对过敏史、用法用量及常见不良反应。`,
+    exam: `${d0}常用临床检查项目（英文：${entry.en}），可用于辅助明确诊断与评估病情进展。`,
+    symptom: `${d0}常见临床症状表现（英文：${entry.en}），建议追问发作时间、持续时长及诱发因素。`,
+    procedure: `${d0}常见诊疗或手术操作（英文：${entry.en}），术前需向患者说明目的、步骤与注意事项。`,
+    anatomy: `人体解剖结构名称（英文：${entry.en}），可结合共享图鉴向患者直观指认位置。`,
+  };
+  return map[entry.category] || `${d0}${catLabel}（英文：${entry.en}），点击下方可展开或补充详细解读。`;
+}
+
+function applyRichRecord(entry, rec) {
+  if (!rec || typeof rec !== 'object') return false;
+  let enriched = false;
+  if (rec.phonetic) entry.phonetic = rec.phonetic;
+  if (rec.plainZh) entry.plainZh = rec.plainZh;
+  if (rec.plainEn) entry.plainEn = rec.plainEn;
+  if (rec.proNote) entry.proNote = rec.proNote;
+  if (rec.causes) { entry.causes = rec.causes; enriched = true; }
+  if (rec.complications) { entry.complications = rec.complications; enriched = true; }
+  if (Array.isArray(rec.relatedTerms) && rec.relatedTerms.length) {
+    entry.relatedTerms = rec.relatedTerms.filter(x => x && x !== entry.zh).slice(0, 5);
+  }
+  if (rec.doctorTip && !entry.doctorTip) entry.doctorTip = rec.doctorTip;
+  if (enriched) entry.hasRichDetail = true;
+  return enriched;
+}
 
 function buildIndex() {
   if (INDEX) return INDEX;
@@ -364,10 +453,12 @@ function buildIndex() {
   const enSingleExact = new Map();    // stemmed word -> Entry
   const enKnownWords = new Set();     // 全部词库中出现过的合法英文医学词（避免被误纠偏成别的词）
   const enPhraseByPh = new Map();     // 关键锚点词的音近前缀 -> PhraseEntry[]
+  const byIcdPrefix = new Map();      // ICD-11 前4位 -> Entry[]（用于离线同类关联术语推荐）
+  const byDeptCat = new Map();        // dept|category -> Entry[]
   let sourcesMeta = {};
   let maxZhLen = 2;
   let maxEnWords = 1;
-  const stats = {total: 0, tier1: 0, tier2: 0, byCategory: {}};
+  const stats = {total: 0, tier1: 0, tier2: 0, richCount: 0, byCategory: {}};
 
   const addPhonetic = (entry) => {
     if (!isPureCjk(entry.zh)) return;
@@ -554,9 +645,33 @@ function buildIndex() {
   for (const arr of enSingleByLen.values()) sortEnRecs(arr);
   for (const arr of enSingleByPh.values()) sortEnRecs(arr);
 
+  // 3. 融合离线多维扩展库（data/glossary-rich.json）与运行期词条详情缓存，并建立同类关联索引
+  let richStatic = {};
+  try {
+    richStatic = JSON.parse(fs.readFileSync(RICH_PATH, 'utf8'));
+  } catch { /* optional */ }
+  const richRuntime = loadRuntimeTermCache();
+
+  for (const entry of list) {
+    const rec = richRuntime[entry.zh] || richStatic[entry.zh];
+    if (rec && applyRichRecord(entry, rec)) {
+      stats.richCount += 1;
+    }
+    if (entry.code && entry.code.length >= 4) {
+      const pfx = entry.code.slice(0, 4).toUpperCase();
+      if (!byIcdPrefix.has(pfx)) byIcdPrefix.set(pfx, []);
+      if (byIcdPrefix.get(pfx).length < 24) byIcdPrefix.get(pfx).push(entry);
+    }
+    const d0 = (Array.isArray(entry.dept) && entry.dept[0]) ? entry.dept[0] : '全科';
+    const dcKey = `${d0}|${entry.category || 'term'}`;
+    if (!byDeptCat.has(dcKey)) byDeptCat.set(dcKey, []);
+    if (byDeptCat.get(dcKey).length < 40) byDeptCat.get(dcKey).push(entry);
+  }
+
   INDEX = {
     list, zhMap, enMap, aliasMap, phoneticMap,
     enSingleEntries, enSingleByLen, enSingleByPh, enSingleExact, enKnownWords, enPhraseByPh,
+    byIcdPrefix, byDeptCat,
     sourcesMeta, maxZhLen, maxEnWords, stats,
   };
   return INDEX;
@@ -917,23 +1032,166 @@ export function correctMedicalText(text, {dept = ''} = {}) {
   return {correctedText: outText, corrections};
 }
 
+function inferRelatedTerms(item, idx) {
+  if (Array.isArray(item.relatedTerms) && item.relatedTerms.length) return item.relatedTerms;
+  const out = [];
+  const seen = new Set([item.zh]);
+  const push = (cand) => {
+    if (!cand || !cand.zh || seen.has(cand.zh)) return;
+    seen.add(cand.zh);
+    out.push(cand.zh);
+  };
+  // 1) 同 ICD-11 4 位分类前缀的近缘病种
+  if (item.code && item.code.length >= 4) {
+    const pfx = item.code.slice(0, 4).toUpperCase();
+    for (const c of idx.byIcdPrefix.get(pfx) || []) {
+      if (out.length >= 4) break;
+      push(c);
+    }
+  }
+  // 2) 同科室+同分类（优先共享 2 字中文词根或精编词）
+  const d0 = (Array.isArray(item.dept) && item.dept[0]) ? item.dept[0] : '全科';
+  const pool = idx.byDeptCat.get(`${d0}|${item.category || 'term'}`) || [];
+  const stem = item.zh.length >= 2 ? item.zh.slice(-2) : '';
+  if (stem) {
+    for (const c of pool) {
+      if (out.length >= 4) break;
+      if (c.zh.includes(stem)) push(c);
+    }
+  }
+  for (const c of pool) {
+    if (out.length >= 4) break;
+    push(c);
+  }
+  return out;
+}
+
 function formatTermOutput(item, matchType, matchedText, role) {
+  const idx = buildIndex();
+  const phonetic = item.phonetic || composeEnPhonetic(item.en) || '';
+  const plainZh = item.plainZh || buildFallbackPlainZh(item);
+  const relatedTerms = inferRelatedTerms(item, idx);
   return {
     zh: item.zh,
     en: item.en,
+    phonetic,
     category: CATEGORY_LABEL[item.category] || '医学术语',
+    categoryKey: item.category || 'term',
     dept: item.dept || [],
     source: item.source || '',
     code: item.code || '',
     url: item.url || '',
     proNote: item.proNote || '',
-    plainZh: item.plainZh || '',
+    plainZh,
     plainEn: item.plainEn || '',
+    causes: item.causes || '',
+    complications: item.complications || '',
+    relatedTerms,
+    hasRichDetail: Boolean(item.hasRichDetail || item.causes || item.complications),
     doctorTip: item.doctorTip || '',
     matchType,
     matchedText,
     corrected: matchType === 'phonetic_zh' || matchType === 'fuzzy_en' || matchType === 'split_en',
     role,
+  };
+}
+
+// ─── 长尾词条按需多维解读（严格隐私边界：仅接收单个公开医学词条名，0 字节对话原文，结果本地持久化缓存）───
+export async function enrichTermDetail(env, {zh = '', en = '', category = '', dept = ''} = {}, signal = null) {
+  const cleanZh = String(zh || '').trim().slice(0, 40);
+  const cleanEn = String(en || '').trim().slice(0, 80);
+  if (!cleanZh && !cleanEn) throw err('缺少术语名称。', 400);
+
+  const idx = buildIndex();
+  const entry = (cleanZh && idx.zhMap.get(cleanZh)) || (cleanEn && idx.enMap.get(normalizeEnSpelling(cleanEn))) || null;
+  if (entry && entry.hasRichDetail) {
+    return {cached: true, term: formatTermOutput(entry, 'detail', entry.zh, 'interpreter')};
+  }
+
+  const targetZh = entry ? entry.zh : cleanZh;
+  const targetEn = entry ? entry.en : cleanEn;
+  const targetCat = entry ? (CATEGORY_LABEL[entry.category] || '医学术语') : (String(category || '').slice(0, 20) || '医学术语');
+  const targetDept = entry ? (entry.dept || []).slice(0, 2).join('、') : String(dept || '').slice(0, 30);
+
+  // 干跑模式返回确定性结构样例（供测试与无 Key 调试）
+  if (env.DRY_RUN === '1') {
+    const dryRec = {
+      phonetic: composeEnPhonetic(targetEn) || '/ˈmɛdɪkəl tɜːrm/',
+      plainZh: `${targetZh}（${targetEn}）是${targetDept || '临床'}常见${targetCat}，向患者解释时可用通俗日常语言描述其表现与处理方式。`,
+      plainEn: `A common ${targetCat} term (${targetEn}) explained in plain patient-friendly language.`,
+      proNote: entry?.proNote || `${targetZh}（${targetEn}）的标准临床释义。`,
+      causes: `常见与感染、代谢异常、局部结构改变或遗传/环境因素相关（干跑样例）。`,
+      complications: `若未及时规范诊治，可能进展为器官功能受损或相关继发风险（干跑样例）。`,
+      relatedTerms: entry ? inferRelatedTerms(entry, idx) : [],
+      doctorTip: `沟通参考：Let me explain what ${targetEn || targetZh} means in simple terms.`,
+    };
+    if (entry) applyRichRecord(entry, dryRec);
+    return {cached: false, dry: true, term: entry ? formatTermOutput(entry, 'detail', entry.zh, 'interpreter') : {zh: targetZh, en: targetEn, ...dryRec, hasRichDetail: true}};
+  }
+
+  const prompt = `你是资深临床医学专家与医疗口译术语编审。请仅针对以下这一个公开医学词典词条生成面向医患沟通与口译员的多维解读，严格输出 JSON 对象（不要 markdown 代码块）：
+
+词条：${targetZh}（英文：${targetEn || '无'}；分类：${targetCat}；科室：${targetDept || '通用'}）
+
+字段要求：
+- "phonetic": 英文标准 IPA 音标（带斜杠如 "/ˈriːnəl ˈkɒlɪk/"）
+- "plainZh": 15-45字，温暖通俗的大白话中文解释
+- "plainEn": 1句简明通俗英文解释
+- "proNote": 20-60字，严谨专业释义
+- "causes": 15-55字，起病原因/诱因（药物写适应证，检查写检查目的，解剖写生理功能）
+- "complications": 15-55字，常见并发症/风险（药物写不良反应与禁忌，检查写风险与注意事项，解剖写该部位高发疾病）
+- "relatedTerms": 3-5个同类关联中文标准医学术语数组
+- "doctorTip": 1句医生视角中英双语问诊/解释参考`;
+
+  const raw = await callModel(env, [{role: 'user', content: prompt}], {
+    temperature: 0.2,
+    maxTokens: 700,
+    json: true,
+    noReasoning: true,
+    signal,
+    tag: 'term-detail',
+  });
+  const parsed = parseJSON(raw);
+  if (!parsed || typeof parsed !== 'object') throw err('词条详情解析失败，请稍后重试。', 502);
+
+  const rec = {
+    phonetic: String(parsed.phonetic || '').trim() || composeEnPhonetic(targetEn),
+    plainZh: String(parsed.plainZh || '').trim(),
+    plainEn: String(parsed.plainEn || '').trim(),
+    proNote: String(parsed.proNote || '').trim(),
+    causes: String(parsed.causes || '').trim(),
+    complications: String(parsed.complications || '').trim(),
+    relatedTerms: Array.isArray(parsed.relatedTerms) ? parsed.relatedTerms.map(x => String(x || '').trim()).filter(x => x && x !== targetZh).slice(0, 5) : [],
+    doctorTip: String(parsed.doctorTip || '').trim(),
+  };
+
+  if (targetZh) {
+    loadRuntimeTermCache()[targetZh] = rec;
+    saveRuntimeTermCache();
+  }
+  if (entry) {
+    const wasRich = Boolean(entry.hasRichDetail);
+    applyRichRecord(entry, rec);
+    if (!wasRich && entry.hasRichDetail) idx.stats.richCount += 1;
+    return {cached: false, term: formatTermOutput(entry, 'detail', entry.zh, 'interpreter')};
+  }
+  return {
+    cached: false,
+    term: {
+      zh: targetZh,
+      en: targetEn,
+      category: targetCat,
+      dept: targetDept ? [targetDept] : [],
+      source: 'AI 词典扩展解读',
+      code: '',
+      url: '',
+      ...rec,
+      hasRichDetail: true,
+      matchType: 'detail',
+      matchedText: targetZh,
+      corrected: false,
+      role: 'interpreter',
+    },
   };
 }
 

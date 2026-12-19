@@ -362,10 +362,25 @@ body {
 .termBadge.enFix { background: #e6f4ea; color: #1e7e34; }
 .termCard { background: #fff; border: 1px solid var(--border); border-left: 3px solid var(--green); border-radius: 8px; padding: 8px 10px; line-height: 1.45; }
 .termCard .termHead { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.termCard .termTitleGroup { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .termCard .termZh { font-weight: 700; font-size: 13.5px; color: var(--text); }
 .termCard .termEn { font-weight: 600; font-size: 12.5px; color: var(--green); }
+.termCard .termIpa { font-size: 11.5px; color: #64748b; font-family: "Segoe UI", "Lucida Sans Unicode", sans-serif; }
 .termCard .termBadge { font-size: 10.5px; background: #fff3cd; color: #8a6d3b; border-radius: 4px; padding: 1px 5px; }
-.termCard .termNote { font-size: 12px; color: #444; margin-top: 3px; }
+.termCard .termPlain { font-size: 12.2px; color: #1e293b; margin-top: 4px; line-height: 1.48; }
+.termCard .termMore { margin-top: 6px; border-top: 1px dashed #e2e8f0; padding-top: 5px; }
+.termCard .termMore summary { cursor: pointer; font-size: 11.5px; color: #2b6cb0; user-select: none; list-style: none; display: inline-flex; align-items: center; gap: 4px; }
+.termCard .termMore summary::-webkit-details-marker { display: none; }
+.termCard .termMore summary::before { content: '▸'; font-size: 10px; transition: transform .15s; }
+.termCard .termMore[open] summary::before { transform: rotate(90deg); }
+.termCard .termMoreBody { margin-top: 5px; display: flex; flex-direction: column; gap: 4px; }
+.termCard .termNote { font-size: 12px; color: #444; margin-top: 2px; }
+.termCard .termRelRow { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 2px; font-size: 11.5px; color: #444; }
+.termCard .termRelBtn { border: 1px solid #cbd8e2; background: #f8fafc; color: #0f4c6c; border-radius: 999px; padding: 1px 8px; font-size: 11px; cursor: pointer; }
+.termCard .termRelBtn:hover { border-color: var(--green); background: #f0fdf4; color: var(--green); }
+.termCard .termEnrichBtn { align-self: flex-start; margin-top: 4px; font-size: 11.5px; padding: 3px 9px; border: 1px dashed #2b82b5; background: #f0f9ff; color: #0f4c6c; border-radius: 6px; cursor: pointer; }
+.termCard .termEnrichBtn:hover { background: #dff2fb; }
+.termCard .termEnrichBtn:disabled { opacity: 0.6; cursor: wait; }
 .termCard .termTip { font-size: 11.5px; color: #2b6cb0; margin-top: 4px; background: #f0f7ff; padding: 4px 6px; border-radius: 5px; }
 
 @media (max-width: 1080px) {

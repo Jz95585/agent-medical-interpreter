@@ -14,6 +14,7 @@ output/
 models/
 src/.consumer_cache.json
 src/.lessons.json
+src/.term_detail_cache.json
 server.log*
 
 # ===== Python 缓存 =====
