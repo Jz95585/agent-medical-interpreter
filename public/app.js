@@ -24,9 +24,10 @@ const state = {
   copilotRole: 'interpreter', // Copilot 视角：interpreter | doctor
   copilotTerms: [],   // Copilot 已弹出术语（去重保序）
   copilotVisuals: [], // Copilot 本次现场已唤起配图
-  visualAids: [],     // 当前对话三方共享教材配图列表（去重保序）
+  visualAids: [],     // 当前对话三方共享教材配图/3D 模型列表（去重保序）
   visualCatalog: [],  // 全库教材配图缓存（首次打开共享图鉴时拉取）
-  visualModalMode: 'session', // 'session'（本场唤起）| 'catalog'（全库浏览）
+  visual3dModels: [], // 3D 交互式人体器官模型缓存（NIH HuBMAP GLB）
+  visualModalMode: 'session', // 'session'（本场唤起）| 'catalog'（全库浏览）| 'models3d'（3D 器官模型）
   visualModalCat: '', // 全库分类筛选：'' | anatomy | imaging | exam | pathology | procedure
   visualModalIdx: 0,  // 大图共享灯箱当前索引
   askMode: 'qa',      // 右栏 AI 助手模式：qa（演练答疑）| assess（患者隐私预评估）
@@ -241,9 +242,35 @@ async function init() {
       state.visualModalMode = btn.dataset.vmmode;
       state.visualModalIdx = 0;
       if (state.visualModalMode === 'catalog') await ensureVisualCatalog();
+      else if (state.visualModalMode === 'models3d') await ensure3dModels();
       renderVisualModal();
     };
   });
+  const vm3dRotateBtn = $('#vm3dRotateBtn');
+  if (vm3dRotateBtn) {
+    vm3dRotateBtn.onclick = () => {
+      const viewer = $('#vm3dViewer');
+      if (!viewer) return;
+      if (viewer.hasAttribute('auto-rotate')) {
+        viewer.removeAttribute('auto-rotate');
+        vm3dRotateBtn.textContent = '↻ 自动旋转：关';
+      } else {
+        viewer.setAttribute('auto-rotate', '');
+        vm3dRotateBtn.textContent = '↻ 自动旋转：开';
+      }
+    };
+  }
+  const vm3dResetBtn = $('#vm3dResetBtn');
+  if (vm3dResetBtn) {
+    vm3dResetBtn.onclick = () => {
+      const viewer = $('#vm3dViewer');
+      if (!viewer) return;
+      viewer.cameraOrbit = 'auto auto auto';
+      viewer.cameraTarget = 'auto auto auto';
+      viewer.fieldOfView = 'auto';
+      if (typeof viewer.jumpCameraToGoal === 'function') viewer.jumpCameraToGoal();
+    };
+  }
   document.querySelectorAll('#vmCatPills .vmCatBtn').forEach(btn => {
     btn.onclick = async () => {
       state.visualModalCat = btn.dataset.vmcat || '';
@@ -2103,11 +2130,18 @@ function updateVisualBrowseBadge() {
   btn.textContent = n ? `🖼️ 共享图鉴 (${n})` : '🖼️ 共享图鉴';
 }
 
+function renderVisualThumb(img, large = false) {
+  if (img && img.modelUrl) {
+    return `<div class="${large ? 'vaInline3dThumb' : 'va3dThumb'}" aria-label="3D 模型"><span>🧊</span><b>3D</b></div>`;
+  }
+  return `<img src="${esc(img?.imageUrl || '')}" alt="${esc(img?.title || '')}" loading="lazy">`;
+}
+
 function pushVisualAids(images, {appendInline = true, showDock = true} = {}) {
   if (!Array.isArray(images) || !images.length) return;
   let added = [];
   for (const img of images) {
-    if (!img || !img.id || !img.imageUrl) continue;
+    if (!img || !img.id || (!img.imageUrl && !img.modelUrl)) continue;
     const existIdx = state.visualAids.findIndex(x => x.id === img.id);
     if (existIdx === -1) {
       state.visualAids.push(img);
@@ -2121,10 +2155,13 @@ function pushVisualAids(images, {appendInline = true, showDock = true} = {}) {
     for (const {img, idx} of added) {
       const card = document.createElement('div');
       card.className = 'vaInlineCard';
-      card.title = '点击展开三方共享大图视图（医/患/译共同查看）';
-      card.innerHTML = `<img src="${esc(img.imageUrl)}" alt="${esc(img.title)}" loading="lazy">
+      card.title = img.modelUrl ? '点击打开 360° 交互式 3D 器官模型（医/患/译共同查看）' : '点击展开三方共享大图视图（医/患/译共同查看）';
+      const headLabel = img.modelUrl
+        ? '🧊 已为三方唤起 3D 交互器官模型 · 点击旋转缩放查看'
+        : '🖼️ 已为三方唤起教材配图 · 点击放大共享查看';
+      card.innerHTML = `${renderVisualThumb(img, true)}
         <div class="vaInlineBody">
-          <div class="vaInlineHead">🖼️ 已为三方唤起教材配图 · 点击放大共享查看</div>
+          <div class="vaInlineHead">${headLabel}</div>
           <div class="vaInlineTitle">${esc(img.title)}</div>
           <div class="vaInlineDesc">${esc(img.patientExplainZh || img.visualDescription || '')}</div>
           <div class="vaCardSrc">${esc(img.sourceLabel || '')}</div>
@@ -2146,7 +2183,7 @@ function renderVisualDock(showDock = true) {
     return;
   }
   strip.innerHTML = state.visualAids.map((img, i) => `<button class="vaCard" type="button" data-vaidx="${i}">
-    <img src="${esc(img.imageUrl)}" alt="${esc(img.title)}" loading="lazy">
+    ${renderVisualThumb(img)}
     <div class="vaCardMeta">
       <div class="vaCardTitle">${esc(img.title)}</div>
       <div class="vaCardSrc">${esc(img.categoryLabel || '')} · ${esc(img.sourceLabel || '')}</div>
@@ -2162,11 +2199,11 @@ function renderCopilotVisuals() {
   const box = $('#copilotVisualList');
   if (!box) return;
   if (!state.copilotVisuals.length) {
-    box.innerHTML = '<p class="empty">对话涉及解剖结构、检查操作或影像时，将自动弹出对应人卫教材配图供医/患/译三方共同查看。</p>';
+    box.innerHTML = '<p class="empty">对话涉及解剖结构、检查操作或影像时，将自动弹出对应人卫教材配图与 3D 器官模型供医/患/译三方共同查看。</p>';
     return;
   }
   box.innerHTML = state.copilotVisuals.map(img => `<button class="vaCard" type="button" data-cimg="${esc(img.id)}">
-    <img src="${esc(img.imageUrl)}" alt="${esc(img.title)}" loading="lazy">
+    ${renderVisualThumb(img)}
     <div class="vaCardMeta">
       <div class="vaCardTitle">${esc(img.title)}</div>
       <div class="vaCardSrc">${esc(img.sourceLabel || '')}</div>
@@ -2195,7 +2232,20 @@ async function ensureVisualCatalog() {
   return state.visualCatalog;
 }
 
+async function ensure3dModels() {
+  if (state.visual3dModels.length) return state.visual3dModels;
+  try {
+    const resp = await fetch('/api/kb/models3d');
+    const data = await resp.json();
+    state.visual3dModels = Array.isArray(data.models) ? data.models : [];
+  } catch { /* ignore */ }
+  return state.visual3dModels;
+}
+
 function getActiveVisualList() {
+  if (state.visualModalMode === 'models3d') {
+    return state.visual3dModels;
+  }
   if (state.visualModalMode === 'catalog') {
     const cat = state.visualModalCat;
     return cat ? state.visualCatalog.filter(x => x.category === cat) : state.visualCatalog;
@@ -2213,10 +2263,10 @@ function renderVisualThumbStrip(items, activeId = '') {
   }
   resBox.hidden = false;
   resBox.innerHTML = items.slice(0, 60).map((img, i) => `<button class="vaCard${img.id === activeId ? ' active' : ''}" type="button" data-sridx="${i}">
-    <img src="${esc(img.imageUrl)}" alt="${esc(img.title)}" loading="lazy">
+    ${renderVisualThumb(img)}
     <div class="vaCardMeta">
       <div class="vaCardTitle">${esc(img.title)}</div>
-      <div class="vaCardSrc">${esc(img.categoryLabel || '')} · ${esc(img.sourceLabel || '')}</div>
+      <div class="vaCardSrc">${esc(img.categoryLabel || '')}${img.sizeMB ? ` · ${img.sizeMB} MB` : ''} · ${esc(img.sourceLabel || '')}</div>
     </div>
   </button>`).join('');
   resBox.querySelectorAll('.vaCard').forEach(btn => {
@@ -2226,6 +2276,18 @@ function renderVisualThumbStrip(items, activeId = '') {
       const idxInCur = curList.findIndex(x => x.id === picked.id);
       if (idxInCur >= 0) {
         state.visualModalIdx = idxInCur;
+      } else if (picked.modelUrl) {
+        const mIdx = state.visual3dModels.findIndex(x => x.id === picked.id);
+        if (mIdx >= 0) {
+          state.visualModalMode = 'models3d';
+          state.visualModalIdx = mIdx;
+        } else {
+          state.visualAids.push(picked);
+          state.visualModalMode = 'session';
+          state.visualModalIdx = state.visualAids.length - 1;
+          renderVisualDock(false);
+          updateVisualBrowseBadge();
+        }
       } else {
         let idx = state.visualAids.findIndex(x => x.id === picked.id);
         if (idx === -1) {
@@ -2238,6 +2300,9 @@ function renderVisualThumbStrip(items, activeId = '') {
         state.visualModalIdx = idx;
       }
       renderVisualModal();
+      if (($('#vmSearchInput')?.value || '').trim()) {
+        renderVisualThumbStrip(items, picked.id);
+      }
     };
   });
 }
@@ -2245,19 +2310,25 @@ function renderVisualThumbStrip(items, activeId = '') {
 function renderVisualModal() {
   const sCount = $('#vmSessionCount');
   const cCount = $('#vmCatalogCount');
+  const m3dCount = $('#vm3dCount');
   if (sCount) sCount.textContent = String(state.visualAids.length);
   if (cCount) cCount.textContent = state.visualCatalog.length ? String(state.visualCatalog.length) : '…';
+  if (m3dCount) m3dCount.textContent = state.visual3dModels.length ? String(state.visual3dModels.length) : '…';
   document.querySelectorAll('#vmModeSeg .segBtn').forEach(b => b.classList.toggle('active', b.dataset.vmmode === state.visualModalMode));
   document.querySelectorAll('#vmCatPills .vmCatBtn').forEach(b => b.classList.toggle('active', (b.dataset.vmcat || '') === state.visualModalCat));
+  const catPills = $('#vmCatPills');
+  if (catPills) catPills.hidden = state.visualModalMode === 'models3d';
 
   const list = getActiveVisualList();
   const body = $('#vmBody');
   if (!list.length) {
-    $('#vmTitle').textContent = '三方共享医学配图视图';
+    $('#vmTitle').textContent = '三方共享医学配图与 3D 器官模型';
     $('#vmEnTitle').textContent = state.visualModalMode === 'session'
-      ? '本场对话尚未自动唤起配图；可切换到上方「全部图库」浏览或直接输入关键词检索'
-      : '当前分类下暂无配图，请切换分类或输入关键词检索';
-    $('#vmCatBadge').textContent = state.visualCatalog.length ? `${state.visualCatalog.length} 张教材图库` : '人卫教材图库';
+      ? '本场对话尚未自动唤起配图；可切换到上方「全部图库」或「🧊 3D 器官模型」浏览，或直接输入关键词检索'
+      : state.visualModalMode === 'models3d'
+        ? '正在加载 3D 器官模型库…'
+        : '当前分类下暂无配图，请切换分类或输入关键词检索';
+    $('#vmCatBadge').textContent = state.visualCatalog.length ? `${state.visualCatalog.length} 张图 + ${state.visual3dModels.length} 个 3D 模型` : '人卫教材图库';
     $('#vmCounter').textContent = '0 / 0';
     body.hidden = true;
     renderVisualThumbStrip([]);
@@ -2269,13 +2340,42 @@ function renderVisualModal() {
   body.hidden = false;
   $('#vmTitle').textContent = img.title || '';
   $('#vmEnTitle').textContent = img.enTitle || '';
-  $('#vmCatBadge').textContent = img.categoryLabel || '医学教学图';
+  $('#vmCatBadge').textContent = img.categoryLabel || (img.modelUrl ? '3D 立体器官模型' : '医学教学图');
   $('#vmCounter').textContent = `${idx + 1} / ${list.length}`;
-  $('#vmImg').src = img.imageUrl;
-  $('#vmImg').alt = img.title || '医学教学配图';
-  const m = img.metadata || {};
-  const isbn = m.isbn ? ` · ISBN ${m.isbn}` : '';
-  $('#vmSource').textContent = `权威出处：${img.sourceLabel || ''}${m.publisher ? `（${m.publisher}，${m.year || ''}）` : ''}${isbn}`;
+
+  const imgEl = $('#vmImg');
+  const wrap3d = $('#vm3dWrap');
+  const viewer = $('#vm3dViewer');
+  if (img.modelUrl && wrap3d && viewer) {
+    imgEl.hidden = true;
+    wrap3d.hidden = false;
+    if (viewer.getAttribute('src') !== img.modelUrl) {
+      viewer.setAttribute('src', img.modelUrl);
+    }
+    viewer.setAttribute('alt', img.title || '3D 人体器官模型');
+    const sizeText = img.sizeMB ? ` · 模型大小 ${img.sizeMB} MB` : '';
+    const srcBox = $('#vmSource');
+    srcBox.textContent = `权威开源出处：${img.sourceLabel || 'NIH HuBMAP Human Reference Atlas · CC-BY 4.0'}${sizeText}`;
+    if (img.sourceUrl) {
+      const sp = document.createTextNode(' · ');
+      const a = document.createElement('a');
+      a.href = img.sourceUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = 'HuBMAP 3D Reference Library';
+      srcBox.appendChild(sp);
+      srcBox.appendChild(a);
+    }
+  } else {
+    if (wrap3d) wrap3d.hidden = true;
+    imgEl.hidden = false;
+    imgEl.src = img.imageUrl;
+    imgEl.alt = img.title || '医学教学配图';
+    const m = img.metadata || {};
+    const isbn = m.isbn ? ` · ISBN ${m.isbn}` : '';
+    $('#vmSource').textContent = `权威出处：${img.sourceLabel || ''}${m.publisher ? `（${m.publisher}，${m.year || ''}）` : ''}${isbn}`;
+  }
+
   $('#vmExplainZh').textContent = img.patientExplainZh || '暂无中文通俗解说。';
   $('#vmExplainEn').textContent = img.patientExplainEn || 'No English explanation available.';
   $('#vmInterpTip').textContent = img.interpreterTip || '请结合图上解剖标注与患者母语习惯清晰转译。';
@@ -2288,7 +2388,7 @@ function renderVisualModal() {
 
 async function openVisualModal(idx = 0, browseCatalog = false) {
   $('#visualModal').hidden = false;
-  await ensureVisualCatalog();
+  await Promise.all([ensureVisualCatalog(), ensure3dModels()]);
   if (browseCatalog && !state.visualAids.length) {
     state.visualModalMode = 'catalog';
     state.visualModalCat = '';
@@ -2317,37 +2417,54 @@ async function searchVisualLibrary(presetQuery = '', silentIfEmpty = false) {
   const q = (presetQuery || input?.value || '').trim();
   const resBox = $('#vmSearchResults');
   if (!q) {
-    state.visualModalMode = 'catalog';
-    await ensureVisualCatalog();
+    if (state.visualModalMode === 'models3d') await ensure3dModels();
+    else {
+      state.visualModalMode = 'catalog';
+      await ensureVisualCatalog();
+    }
     renderVisualModal();
     return;
   }
   try {
-    const resp = await fetch(`/api/kb/images?q=${encodeURIComponent(q)}&limit=24`);
-    const data = await resp.json();
-    const items = Array.isArray(data.items) ? data.items : (Array.isArray(data.images) ? data.images.slice(0, 24) : []);
+    const [imgResp, m3dResp] = await Promise.all([
+      fetch(`/api/kb/images?q=${encodeURIComponent(q)}&limit=20`),
+      fetch(`/api/kb/models3d?q=${encodeURIComponent(q)}&limit=6`),
+    ]);
+    const [imgData, m3dData] = await Promise.all([imgResp.json(), m3dResp.json()]);
+    const imgItems = Array.isArray(imgData.items) ? imgData.items : (Array.isArray(imgData.images) ? imgData.images.slice(0, 20) : []);
+    const m3dItems = Array.isArray(m3dData.items) ? m3dData.items : [];
+    const items = [...m3dItems, ...imgItems];
     if (!items.length) {
       if (!silentIfEmpty) {
         resBox.hidden = false;
-        resBox.innerHTML = '<p class="empty">未找到匹配配图，请尝试更通用的器官/检查词（如 肾、心脏、肺、肝、脑MRI、膝关节、甲状腺、视网膜、鼓膜、分娩、穴位）。</p>';
+        resBox.innerHTML = '<p class="empty">未找到匹配配图或 3D 模型，请尝试更通用的器官/检查词（如 心脏、肾结石、输尿管、膀胱、肝脏、胰腺、膝关节、子宫、心电图、甲状腺、视网膜、分娩）。</p>';
       }
       return;
     }
     renderVisualThumbStrip(items, items[0]?.id || '');
-    // 自动定位展示最相关结果
+    // 自动定位展示最相关结果（命中 3D 模型时优先直达 3D 交互视图）
     const top = items[0];
     if (top) {
-      let idx = state.visualAids.findIndex(x => x.id === top.id);
-      if (idx === -1 && state.visualModalMode === 'catalog') {
-        const cIdx = state.visualCatalog.findIndex(x => x.id === top.id);
-        if (cIdx >= 0) { state.visualModalCat = ''; state.visualModalIdx = cIdx; }
-      } else if (idx >= 0) {
-        state.visualModalMode = 'session';
-        state.visualModalIdx = idx;
+      if (top.modelUrl) {
+        await ensure3dModels();
+        const mIdx = state.visual3dModels.findIndex(x => x.id === top.id);
+        if (mIdx >= 0) {
+          state.visualModalMode = 'models3d';
+          state.visualModalIdx = mIdx;
+        }
       } else {
-        state.visualAids.push(top);
-        state.visualModalMode = 'session';
-        state.visualModalIdx = state.visualAids.length - 1;
+        let idx = state.visualAids.findIndex(x => x.id === top.id);
+        if (idx === -1 && state.visualModalMode === 'catalog') {
+          const cIdx = state.visualCatalog.findIndex(x => x.id === top.id);
+          if (cIdx >= 0) { state.visualModalCat = ''; state.visualModalIdx = cIdx; }
+        } else if (idx >= 0) {
+          state.visualModalMode = 'session';
+          state.visualModalIdx = idx;
+        } else {
+          state.visualAids.push(top);
+          state.visualModalMode = 'session';
+          state.visualModalIdx = state.visualAids.length - 1;
+        }
       }
       renderVisualModal();
       renderVisualThumbStrip(items, top.id);

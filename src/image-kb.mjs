@@ -5,6 +5,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const KB_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'image-kb.json');
+const MODELS_3D_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'models-3d.json');
 
 const CATEGORY_LABEL = {
   anatomy: '解剖结构图',
@@ -34,6 +35,9 @@ const QUERY_BRIDGES = [
   {re: /小儿|新生儿|婴儿|儿童|黄疸|佝偻病|先心病|室间隔缺损/, terms: ['新生儿', '婴幼儿', '小儿', '黄疸', '室间隔缺损', '佝偻病']},
   {re: /针灸|经络|穴位|任脉|督脉|膀胱经|舌苔|脉象|中医/, terms: ['经络', '腧穴', '督脉', '任脉', '膀胱经', '脉波', '舌']},
   {re: /心肺复苏|急救|步态|康复|偏瘫|支架|动脉瘤/, terms: ['步态', '康复', '心肺复苏', '支架', '动脉瘤']},
+  {re: /前列腺|尿频|尿急|夜尿|排尿困难|排尿不畅|增生/, terms: ['前列腺', '膀胱', '泌尿']},
+  {re: /大肠|结肠|直肠|肠镜|息肉|便秘|小肠|肠梗阻|肠炎|脾|脾大|脾破裂/, terms: ['大肠', '结肠', '小肠', '脾', '消化']},
+  {re: /声带|声音嘶哑|喉炎|喉镜|气管插管|气切|支气管镜/, terms: ['喉', '气管', '支气管', '呼吸']},
 ];
 
 let CACHE = null;
@@ -194,4 +198,111 @@ export function imageKbStats() {
     byBucket[it.bucket] = (byBucket[it.bucket] || 0) + 1;
   }
   return {total: images.length, vlmModel, byCategory, byBucket, rawStats: stats};
+}
+
+// ─── 3D 交互式人体器官模型库（NIH HuBMAP Human Reference Atlas, CC-BY 4.0, 本地 GLB）───
+let CACHE_3D = null;
+
+function load3dModels() {
+  if (CACHE_3D) return CACHE_3D;
+  try {
+    const raw = JSON.parse(fs.readFileSync(MODELS_3D_PATH, 'utf8'));
+    const models = (Array.isArray(raw.models) ? raw.models : []).map(it => ({
+      ...it,
+      is3d: true,
+      categoryLabel: it.categoryLabel || '3D 立体器官模型',
+      _kwLower: (it.keywords || []).map(k => String(k || '').toLowerCase()).filter(Boolean),
+      _titleLower: `${it.title || ''} ${it.enTitle || ''}`.toLowerCase(),
+      _descLower: `${it.visualDescription || ''} ${it.patientExplainZh || ''} ${it.patientExplainEn || ''}`.toLowerCase(),
+    }));
+    CACHE_3D = {
+      version: raw.version || '1.0',
+      license: raw.license || 'CC-BY 4.0',
+      stats: raw.stats || {total: models.length},
+      models,
+    };
+  } catch {
+    CACHE_3D = {version: '1.0', license: '', stats: {total: 0, totalMB: 0}, models: []};
+  }
+  return CACHE_3D;
+}
+
+export function list3dModels({dept = ''} = {}) {
+  const {models} = load3dModels();
+  return models
+    .filter(it => (!dept || (Array.isArray(it.dept) && it.dept.some(d => d.includes(dept) || dept.includes(d)))))
+    .map(({_kwLower, _titleLower, _descLower, ...rest}) => rest);
+}
+
+export function get3dModelById(id) {
+  const {models} = load3dModels();
+  const found = models.find(it => it.id === id);
+  if (!found) return null;
+  const {_kwLower, _titleLower, _descLower, ...rest} = found;
+  return rest;
+}
+
+export function search3dModels(query, {dept = '', limit = 6, minScore = 8, excludeIds = []} = {}) {
+  const q = String(query || '').trim();
+  if (!q) return [];
+  const {models} = load3dModels();
+  if (!models.length) return [];
+
+  const lower = q.toLowerCase();
+  const excluded = new Set(excludeIds || []);
+  const bridgeTerms = new Set();
+  for (const b of QUERY_BRIDGES) {
+    if (b.re.test(q)) {
+      for (const t of b.terms) bridgeTerms.add(t.toLowerCase());
+    }
+  }
+  const tokens = q
+    .split(/[\s,，。？！、；;:/()（）]+/)
+    .map(s => s.trim().toLowerCase())
+    .filter(s => s.length >= 2 && !GENERIC_KWS.has(s));
+
+  const scored = [];
+  for (const m of models) {
+    if (excluded.has(m.id)) continue;
+    let score = 0;
+    const matchedKeywords = [];
+    for (const kw of m._kwLower) {
+      if (matchKeywordInText(lower, kw)) {
+        const inTitle = m._titleLower.includes(kw);
+        score += (kw.length >= 4 ? 14 : 10) + (inTitle ? 10 : 0);
+        matchedKeywords.push(kw);
+      }
+    }
+    for (const tok of tokens) {
+      if (m._titleLower.includes(tok)) {
+        score += 10;
+        if (!matchedKeywords.includes(tok)) matchedKeywords.push(tok);
+      } else if (m._descLower.includes(tok)) {
+        score += 4;
+      }
+    }
+    let bridgeScore = 0;
+    for (const bt of bridgeTerms) {
+      if (m._titleLower.includes(bt)) bridgeScore += 8;
+      else if (m._kwLower.some(k => !GENERIC_KWS.has(k) && k.includes(bt))) bridgeScore += 4;
+    }
+    score += Math.min(14, bridgeScore);
+    if (score < minScore) continue;
+    if (dept && Array.isArray(m.dept) && m.dept.some(d => d.includes(dept) || dept.includes(d))) {
+      score += 4;
+    }
+    scored.push({score, m, matchedKeywords: matchedKeywords.slice(0, 5)});
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, limit).map(({score, m, matchedKeywords}) => {
+    const {_kwLower, _titleLower, _descLower, ...rest} = m;
+    return {...rest, matchedKeywords, score};
+  });
+}
+
+export function models3dStats() {
+  const {version, license, stats, models} = load3dModels();
+  const totalMB = Number(stats.totalMB || models.reduce((s, m) => s + (m.sizeMB || 0), 0).toFixed(2));
+  return {total: models.length, totalMB, version, license};
 }

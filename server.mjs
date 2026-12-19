@@ -72,9 +72,10 @@ http.createServer(async (req, res) => {
     if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405, {Allow: 'GET, HEAD'}); res.end(); return; }
     const file = path.join(base, 'public', filename);
     const size = fs.statSync(file).size;
+    const cacheable = filename.startsWith('kb-models/') || filename.startsWith('vendor/');
     const headers = {
       'Content-Type': mimeTypes[filename.split('.').at(-1)] || 'application/octet-stream',
-      'Cache-Control': 'no-store',
+      'Cache-Control': cacheable ? 'public, max-age=86400' : 'no-store',
       'X-Content-Type-Options': 'nosniff',
     };
     res.writeHead(200, headers);

@@ -11,7 +11,7 @@ import {matchTerms, correctMedicalText, searchGlossary, enrichTermDetail, normal
 import * as msd from './msd.mjs';
 import {searchEthics, listEthics, ethicsSources} from './ethics.mjs';
 import {searchTextbooks, textbookStats} from './textbook-kb.mjs';
-import {searchImages, listImages, imageKbStats} from './image-kb.mjs';
+import {searchImages, listImages, imageKbStats, search3dModels, list3dModels, models3dStats} from './image-kb.mjs';
 import {recordLessons, lessonsPromptBlock} from './lessons.mjs';
 import {listScripts, getScript, favoriteScript, drawScript} from './script-library.mjs';
 import {DOCTOR_STYLES, DOCTOR_TAGS, SP_PRESETS} from './personas.mjs';
@@ -95,23 +95,30 @@ function makeState(settings) {
   };
 }
 
-// 对话中实时检索并唤起教材配图（高阈值防误触发 + 会话级去重冷却，单场最多自动唤起 6 张）
+// 对话中实时检索并唤起教材配图与 3D 器官模型（高阈值防误触发 + 会话级去重冷却，单场最多自动唤起 6 项）
 function triggerVisualAids(state, text, max = 1) {
   if (!text || (state.shownImageIds || []).length >= 6) return [];
+  const dept = state.doctor?.specialization || '';
+  const shown = state.shownImageIds || [];
   const hits = searchImages(text, {
-    dept: state.doctor?.specialization || '',
+    dept,
     limit: max,
     minScore: 14,
-    excludeIds: state.shownImageIds || [],
+    excludeIds: shown,
   });
-  if (!hits.length) return [];
-  state.shownImageIds = state.shownImageIds || [];
+  const shown3dCount = shown.filter(id => String(id).startsWith('3d_')).length;
+  const m3dHits = shown3dCount < 2
+    ? search3dModels(text, {dept, limit: 1, minScore: 18, excludeIds: shown})
+    : [];
+  const combined = [...hits, ...m3dHits];
+  if (!combined.length) return [];
+  state.shownImageIds = shown;
   state.visualAids = state.visualAids || [];
-  for (const h of hits) {
+  for (const h of combined) {
     state.shownImageIds.push(h.id);
     state.visualAids.push(h);
   }
-  return hits;
+  return combined;
 }
 
 async function persist(kind, state, extra = {}) {
@@ -1118,7 +1125,9 @@ async function route(request, env) {
     const matchTarget = correctedText || rawText;
     const terms = matchTerms(matchTarget, {dept, role, limit: Number(body.limit) || 8});
     const excludeImageIds = Array.isArray(body.excludeImageIds) ? body.excludeImageIds : [];
-    const visualAids = searchImages(matchTarget, {dept, limit: 2, minScore: 14, excludeIds: excludeImageIds});
+    const imgHits = searchImages(matchTarget, {dept, limit: 2, minScore: 14, excludeIds: excludeImageIds});
+    const m3dHits = search3dModels(matchTarget, {dept, limit: 1, minScore: 16, excludeIds: excludeImageIds});
+    const visualAids = [...m3dHits, ...imgHits].slice(0, 3);
     return json({terms, visualAids, rawText, correctedText, corrections, glossarySize: glossarySize(), stats: glossaryStats()});
   }
 
@@ -1180,6 +1189,22 @@ async function route(request, env) {
     }
     const exclude = (url.searchParams.get('exclude') || '').split(',').map(s => s.trim()).filter(Boolean);
     const items = searchImages(q, {dept, limit, excludeIds: exclude});
+    return json({query: q, count: items.length, items});
+  }
+
+  if (routeName === 'GET /api/kb/models3d') {
+    const q = (url.searchParams.get('q') || '').trim();
+    const dept = (url.searchParams.get('dept') || '').trim();
+    const limit = Math.max(1, Math.min(20, Number(url.searchParams.get('limit')) || 15));
+    if (!q && !dept) {
+      return json({...models3dStats(), models: list3dModels()});
+    }
+    if (!q) {
+      const items = list3dModels({dept});
+      return json({dept, count: items.length, items});
+    }
+    const exclude = (url.searchParams.get('exclude') || '').split(',').map(s => s.trim()).filter(Boolean);
+    const items = search3dModels(q, {dept, limit, excludeIds: exclude});
     return json({query: q, count: items.length, items});
   }
 

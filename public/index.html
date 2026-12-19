@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent Medical Interpreter · 医疗口译智能体演练台</title>
-<link rel="stylesheet" href="styles.css?v=20261219b">
+<link rel="stylesheet" href="styles.css?v=20261219c">
 </head>
 <body>
 <header class="topbar">
@@ -378,6 +378,7 @@
       <div class="seg" id="vmModeSeg">
         <button class="segBtn active" data-vmmode="session" type="button">本场唤起 (<span id="vmSessionCount">0</span>)</button>
         <button class="segBtn" data-vmmode="catalog" type="button">全部图库 (<span id="vmCatalogCount">…</span>)</button>
+        <button class="segBtn" data-vmmode="models3d" type="button">🧊 3D 器官模型 (<span id="vm3dCount">…</span>)</button>
       </div>
       <div class="vmCatPills" id="vmCatPills">
         <button class="vmCatBtn active" data-vmcat="" type="button">全部</button>
@@ -389,12 +390,20 @@
       </div>
     </div>
     <div class="vmSearchBar">
-      <input id="vmSearchInput" type="text" placeholder="检索全部人卫临床教材配图（如：肾结石、心电图、膝关节、甲状腺、视网膜、鼓膜、分娩、龋齿、心肺复苏、穴位）…">
-      <button id="vmSearchBtn" class="primary" type="button">搜索配图</button>
+      <input id="vmSearchInput" type="text" placeholder="检索全部人卫教材配图与 3D 器官模型（如：心脏、肾结石、输尿管、膀胱、肝脏、胰腺、膝关节、子宫、心电图、甲状腺）…">
+      <button id="vmSearchBtn" class="primary" type="button">搜索配图/3D</button>
     </div>
     <div id="vmBody" class="vmGrid">
       <div class="vmImgWrap">
         <img id="vmImg" src="" alt="医学教学配图">
+        <div id="vm3dWrap" class="vm3dWrap" hidden>
+          <model-viewer id="vm3dViewer" camera-controls auto-rotate touch-action="pan-y" shadow-intensity="0.8" exposure="1.05" interaction-prompt="auto" alt="3D 人体器官模型"></model-viewer>
+          <div class="vm3dControls">
+            <button id="vm3dRotateBtn" class="ghost" type="button">↻ 自动旋转：开</button>
+            <button id="vm3dResetBtn" class="ghost" type="button">🎯 重置视角</button>
+            <span class="vm3dHint">拖拽 360° 旋转 · 滚轮缩放 · 右键平移</span>
+          </div>
+        </div>
         <div id="vmSource" class="vmSource"></div>
       </div>
       <div class="vmInfo">
@@ -421,6 +430,7 @@
   </div>
 </div>
 
-<script src="app.js?v=20261219d"></script>
+<script type="module" src="vendor/model-viewer.min.js"></script>
+<script src="app.js?v=20261219e"></script>
 </body>
 </html>
