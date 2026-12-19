@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {startServer, post} from './helpers.mjs';
 import {extractSafeTags} from '../src/privacy.mjs';
-import {matchTerms, correctMedicalText, getHotwords, glossarySize, glossaryStats} from '../src/glossary.mjs';
+import {matchTerms, correctMedicalText, normalizeEnglishCase, searchGlossary, getHotwords, glossarySize, glossaryStats} from '../src/glossary.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
 import {buildPreVisitBrief, assessPatientRisk} from '../src/copilot.mjs';
 
 function mockLLM(handler) {
@@ -249,4 +251,98 @@ test('扩展权威医学/药物/ICD-11 词库：规模、精准弹词、全汉�
   }
   const elapsed = Date.now() - t0;
   assert.ok(elapsed < 250, `100 次匹配耗时过长：${elapsed}ms`);
+});
+
+test('英文 ASR 小写规范化、拼写/拆分/多词/英美式纠偏与日常英文零误伤', () => {
+  // 1) SenseVoice 全大写转小写，保留医学缩写
+  const norm = normalizeEnglishCase('THE PATIENT NEEDS A CT MRI ECG CBC AND HBA1C TEST FOR COPD AND HIV');
+  assert.equal(norm, 'the patient needs a CT MRI ECG CBC and HbA1c test for COPD and HIV');
+
+  // 2) 真实 SenseVoice 英文误听（单字、多词、拆分、英式拼写、严重变形）
+  const cases = [
+    ['DOES THE PATIENT HAVE HEMATTURIA OR HYDRONEPHROSYS', ['血尿', '肾积水']],
+    ['WE PRESCRIBED AOXCILIN AND IV PROFEN FOR NUONIA', ['阿莫西林', '布洛芬', '肺炎']],
+    ['PLEASE ORDER AN ECHCOARTDIOGRAM FOR HYPEOTENSION', ['超声心动图', '高血压']],
+    ['RULE OUT ATRIOL FIBRILATION MOARDIAL INFARCCTION AND PULINARY EMBLISM', ['心房颤动', '心肌梗死', '肺栓塞']],
+    ['CHECK HE MATERIA PROTEN AREA AND SCHEDULE COLON OSOSCCOPY', ['血尿', '蛋白尿', '结肠镜']],
+    ['PATIENT HAS HAEMATURIA AND OEDEMA WITH METRX EATE', ['血尿', '水肿', '甲氨蝶呤']],
+  ];
+  for (const [raw, expectedZhs] of cases) {
+    const corr = correctMedicalText(raw);
+    assert.ok(corr.correctedText === corr.correctedText.replace(/[A-Z]+/g, m => ['CT', 'MRI', 'ECG', 'EKG', 'CBC', 'ICU', 'HIV', 'COPD'].includes(m) ? m : m.toLowerCase()), '输出应已完成小写规范化：' + corr.correctedText);
+    const hits = matchTerms(corr.correctedText, {limit: 12});
+    const zhSet = new Set(hits.map(h => h.zh));
+    for (const z of expectedZhs) {
+      assert.ok(zhSet.has(z) || [...zhSet].some(x => x.includes(z)), `句子「${raw}」纠偏为「${corr.correctedText}」后应命中「${z}」，实际：${[...zhSet].join('、')}`);
+    }
+  }
+
+  // 3) 全大写日常英文零误伤（不得把 OR/WE/TO/IN/HE/IV 误命中成英文缩写术语）
+  const casualEn = 'WE WANT TO CHECK IF HE OR SHE IS IN GOOD CONDITION';
+  const casualCorr = correctMedicalText(casualEn);
+  assert.equal(casualCorr.correctedText, casualEn.toLowerCase());
+  assert.equal(casualCorr.corrections.length, 0);
+  const casualHits = matchTerms(casualCorr.correctedText, {limit: 10});
+  assert.equal(casualHits.length, 0, '日常英文不得误命中术语缩写：' + JSON.stringify(casualHits.map(x => `${x.zh}(${x.en})`)));
+});
+
+test('扩充多专科词库（19,800+ 含中医）与手动查词/修正术语 API + UI 契约', async t => {
+  const stats = glossaryStats();
+  assert.ok(stats.total >= 19500, '扩充后融合词库应 >= 19,500 条，实际：' + stats.total);
+  assert.ok(stats.byCategory.drug >= 1050, '药物词条应 >= 1,050，实际：' + stats.byCategory.drug);
+  assert.ok(stats.byCategory.disease >= 13500, '疾病词条应 >= 13,500，实际：' + stats.byCategory.disease);
+
+  // 1) searchGlossary 直测：前缀、错拼、拼音、ICD-11
+  assert.ok(searchGlossary('amox').some(x => x.en.toLowerCase().includes('amoxicillin')));
+  assert.ok(searchGlossary('hematurea').some(x => x.zh === '血尿'));
+  assert.ok(searchGlossary('erjiashuanggua').some(x => x.zh === '二甲双胍'));
+  assert.ok(searchGlossary('BC81').some(x => x.zh.includes('心房颤动') || (x.code || '').startsWith('BC81')));
+  assert.ok(searchGlossary('心肾不交').some(x => x.zh === '心肾不交'), '应支持中医专科术语检索');
+
+  // 2) /api/copilot/search & /api/copilot/terms & /api/copilot/asr 英文小写与纠偏端到端
+  const mockAsr = await new Promise(resolve => {
+    const srv = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        res.writeHead(200, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({text: 'THE PATIENT TOOK AOXCILIN AND NEEDS A CT FOR HYPEOTENSION'}));
+      });
+    });
+    srv.listen(0, '127.0.0.1', () => resolve({port: srv.address().port, close: () => new Promise(r => srv.close(r))}));
+  });
+  t.after(() => mockAsr.close());
+  const s = await startServer({LOCAL_ASR_URL: `http://127.0.0.1:${mockAsr.port}/asr`});
+  t.after(() => s.stop());
+
+  const rSearch = await fetch(s.base + '/api/copilot/search?q=hematurea&role=doctor');
+  assert.equal(rSearch.status, 200);
+  const sData = await rSearch.json();
+  assert.ok(sData.items.some(x => x.zh === '血尿'));
+
+  const rTerms = await post(s.base, '/api/copilot/terms', {text: 'CHECK COLON OSOSCCOPY AND ECG', role: 'interpreter'});
+  assert.equal(rTerms.status, 200);
+  const tData = await rTerms.json();
+  assert.ok(tData.correctedText.includes('colonoscopy'));
+  assert.ok(tData.correctedText.includes('ECG'));
+  assert.ok(tData.terms.some(x => x.zh.includes('结肠镜')));
+
+  const rAsr = await fetch(s.base + '/api/copilot/asr', {
+    method: 'POST', headers: {'Content-Type': 'audio/wav'}, body: Buffer.alloc(64),
+  });
+  assert.equal(rAsr.status, 200);
+  const asrData = await rAsr.json();
+  assert.ok(asrData.text.startsWith('the patient took '), 'ASR 输出应为小写：' + asrData.text);
+  assert.ok(asrData.text.includes('amoxicillin'), 'ASR 输出应自动纠偏英文药物：' + asrData.text);
+  assert.ok(asrData.text.includes('CT'), 'ASR 输出应保留大写 CT 缩写：' + asrData.text);
+  assert.ok(asrData.text.includes('hypertension'), 'ASR 输出应自动纠偏英文疾病：' + asrData.text);
+
+  // 3) 前端手动查词与单句字幕修正 UI 契约
+  const pubDir = path.resolve('public');
+  const html = fs.readFileSync(path.join(pubDir, 'index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(pubDir, 'app.js'), 'utf8');
+  assert.ok(html.includes('id="copilotTermSearchInput"'));
+  assert.ok(html.includes('id="copilotTermSearchResults"'));
+  assert.ok(js.includes('/api/copilot/search?'));
+  assert.ok(js.includes('openCopilotSubEditor'));
+  assert.ok(js.includes('copilotSubEditBtn'));
 });

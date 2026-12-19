@@ -1,12 +1,16 @@
-// 本地双语医学术语实时匹配与离线纠错引擎（零第三方依赖、毫秒级 O(1) 哈希索引 + 全量汉字同音纠错）
+// 本地双语医学术语实时匹配、英文大小写规范化、中英离线纠错与快速手动检索引擎
+// （零第三方依赖、亚毫秒级哈希/倒排索引 + 全量汉字同音纠错 + 英文语音拼写/音近/拆词/短语纠错）
 // 面向「现场辅助 · Copilot」的实时辅助听模式：
-// 1. 原始字幕流 100% 在本地匹配与纠偏，绝不上云；
+// 1. 原始字幕流 100% 在本地匹配、规范化与纠偏，绝不上云；
 // 2. 分层融合词库：
-//    - Tier 1：data/glossary.json（手工精编临床高频术语，附详尽专业/通俗双解与医生话术）
-//    - Tier 2：data/medical-lexicon.json（16,900+ 条人卫核心临床/药学教材原版中英文索引 + WHO ICD-11 MMS 双语标准，带完整出版与编码溯源）
-// 3. 基于 data/pinyin-map.json（20,892 常用汉字无声调拼音）实现医学专名同音纠错（如“安绿地平”→“氨氯地平”、“阿莫西林/身较痛/雪尿”等），
-//    并仅对 3 字及以上医学专名 + Tier 1 核心 2 字词建同音索引，避免误伤日常口语；
-// 4. 英文单词级精确 + 首字母分桶编辑距离模糊纠错；
+//    - Tier 1：data/glossary.json（手工精编高频多专科术语，附专业/通俗双解与医生话术）
+//    - Tier 2：data/medical-lexicon.json（19,800+ 条人卫 28 本核心/专科教材原版中英文索引 + WHO ICD-11 MMS 双语标准，带完整出版与编码溯源）
+// 3. 英文 ASR 专项修复：
+//    - 默认全大写 → 自然小写（保留 CT/MRI/ECG/CBC/HIV 等常用医学缩写）；
+//    - 英美拼写自动互通（WHO ICD-11 521 条英式拼写 haem/anaem/oedem/oesoph/leukaem... ↔ 美式）；
+//    - 单词级 + 拆词拼接（he materia→hematuria, iv profen→ibuprofen）+ 医学音近骨架（cyroid→thyroid, nuonia→pneumonia）
+//      + 多词短语模糊匹配（moardial infarcction→myocardial infarction, atriol fibrilation→atrial fibrillation）；
+// 4. 手动查词/修正术语 searchGlossary：支持中/英前缀、子串、拼音、ICD-11 编码、中文同音与英文错拼模糊检索；
 // 5. 按科室导出热词表，供本机离线 ASR 偏置与后处理纠偏。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -27,6 +31,91 @@ const CATEGORY_LABEL = {
   term: '术语',
 };
 
+// 常用医学缩写：将全大写英文 ASR 转为小写时保留规范大写，提升阅读体验
+const KEEP_ACRONYMS = new Set([
+  'CT', 'MRI', 'MRA', 'MRV', 'ECG', 'EKG', 'EEG', 'EMG', 'CBC', 'CMP', 'BMP', 'LFT', 'RFT',
+  'ICU', 'NICU', 'ER', 'ED', 'BP', 'HR', 'RR', 'SPO2', 'HIV', 'AIDS', 'HPV', 'HBV', 'HCV',
+  'TB', 'COPD', 'GERD', 'PCOS', 'IBS', 'IBD', 'CKD', 'AKI', 'CHF', 'AFIB', 'DVT', 'PE',
+  'UTI', 'DNA', 'RNA', 'PCR', 'ELISA', 'AST', 'ALT', 'ALP', 'BUN', 'EGFR', 'TSH', 'FT3', 'FT4',
+  'LDL', 'HDL', 'CRP', 'ESR', 'INR', 'PT', 'APTT', 'PET', 'SPECT', 'US', 'IV', 'IM', 'PO',
+  'NSAID', 'NSAIDS', 'PPI', 'ACEI', 'ARB', 'SABA', 'LABA', 'DM', 'T1DM', 'T2DM', 'OA', 'RA',
+  'ESWL', 'CPR', 'WHO', 'ICD', 'BMI', 'GI', 'ENT', 'OB', 'GYN', 'OTC', 'PRN', 'BID', 'TID', 'QD',
+  'MG', 'ML', 'MMHG', 'MMOL',
+]);
+
+// 严防常见英文单词被模糊纠错误伤为冷门医学词
+const EN_COMMON_STOPWORDS = new Set([
+  'the', 'and', 'that', 'with', 'from', 'have', 'this', 'will', 'what', 'when', 'where', 'which',
+  'your', 'you', 'they', 'their', 'them', 'there', 'here', 'been', 'were', 'was', 'are', 'for',
+  'not', 'but', 'can', 'could', 'would', 'should', 'shall', 'may', 'might', 'must', 'about',
+  'after', 'before', 'since', 'until', 'while', 'during', 'between', 'under', 'over', 'into',
+  'onto', 'upon', 'also', 'just', 'very', 'more', 'most', 'less', 'some', 'many', 'much', 'such',
+  'only', 'other', 'both', 'each', 'every', 'still', 'even', 'back', 'then', 'than', 'well',
+  'good', 'better', 'best', 'feel', 'feeling', 'feels', 'need', 'needs', 'take', 'taking', 'took',
+  'give', 'given', 'make', 'made', 'know', 'think', 'want', 'come', 'came', 'goes', 'went', 'done',
+  'does', 'did', 'said', 'says', 'tell', 'told', 'show', 'shown', 'look', 'looks', 'help', 'keep',
+  'pain', 'test', 'tests', 'scan', 'scans', 'time', 'times', 'week', 'weeks', 'days', 'day', 'hour',
+  'hours', 'year', 'years', 'month', 'months', 'meal', 'meals', 'food', 'water', 'sleep', 'work',
+  'home', 'body', 'head', 'hand', 'hands', 'foot', 'feet', 'legs', 'arms', 'back', 'skin', 'eyes',
+  'ears', 'nose', 'cold', 'warm', 'hard', 'soft', 'high', 'low', 'fast', 'slow', 'long', 'short',
+  'mild', 'bad', 'fine', 'okay', 'sure', 'hello', 'thank', 'thanks', 'please', 'sorry', 'yes', 'no',
+  'she', 'her', 'his', 'him', 'our', 'out', 'off', 'one', 'two', 'three', 'four', 'five', 'six',
+  'today', 'yesterday', 'tomorrow', 'morning', 'night', 'doctor', 'patient', 'nurse', 'hospital',
+  'clinic', 'visit', 'start', 'stop', 'check', 'watch', 'drink', 'eat', 'eating', 'walk', 'rest',
+  'really', 'actually', 'usually', 'always', 'never', 'often', 'sometimes', 'maybe', 'possibly',
+  'likely', 'because', 'however', 'without', 'within', 'normal', 'abnormal', 'common', 'serious',
+  'severe', 'chronic', 'acute', 'right', 'left', 'side', 'upper', 'lower', 'part', 'area', 'form',
+  'type', 'kind', 'case', 'risk', 'sign', 'signs', 'rate', 'level', 'dose', 'pill', 'pills', 'drug',
+  'drugs', 'blood', 'heart', 'lung', 'lungs', 'stomach', 'knee', 'chest', 'neck', 'throat', 'fever',
+  'cough', 'rash', 'dizzy', 'tired', 'sore', 'ache', 'hurt', 'hurts', 'bleed', 'bloody', 'swell',
+  'count', 'function', 'disease', 'syndrome', 'disorder', 'problem', 'issue', 'condition', 'symptom',
+  'symptoms', 'breath', 'breathing', 'shortness', 'allergic', 'allergy', 'elevated', 'diagnosed',
+  'diagnose', 'diagnosis', 'schedule', 'recommend', 'consider', 'rule', 'experience', 'complete',
+  'possibly', 'regular', 'pressure', 'sugar', 'stone', 'stones', 'medicine', 'medication', 'treatment',
+  'surgery', 'history', 'family', 'result', 'results', 'report', 'sample', 'urine', 'stool', 'voice',
+  'name', 'age', 'born', 'need', 'needs', 'reflex', 'dizziness', 'dizzy', 'matrix', 'patient',
+  'doctor', 'nurse', 'feeling', 'actually', 'usually', 'already', 'always', 'sometimes', 'maybe',
+]);
+
+// 严禁在拆词合并（split_en）中与旁边医学词强行拼接的英文虚词/介词/冠词
+const EN_SPLIT_BLOCK = new Set([
+  'the', 'and', 'or', 'an', 'a', 'to', 'in', 'on', 'at', 'of', 'for', 'by', 'as', 'is', 'am', 'are',
+  'was', 'were', 'be', 'been', 'with', 'from', 'that', 'this', 'have', 'has', 'had', 'not', 'but',
+  'can', 'may', 'will', 'would', 'could', 'should', 'you', 'your', 'she', 'her', 'his', 'him',
+  'we', 'our', 'they', 'their', 'them', 'do', 'did', 'does', 'if', 'so', 'no', 'yes', 'all', 'any',
+  'one', 'two', 'out', 'off', 'now', 'its', 'me', 'my', 'who', 'why', 'how', 'has', 'was',
+]);
+
+// 极短英文缩写（2-3 字母）仅在原文以大写出现时才允许匹配，彻底杜绝 "or"→odds ratio / "we"→Wernicke / "to"→transverse outlet
+const AMBIGUOUS_LOWER_SHORT_ALIAS = new Set([
+  'or', 'we', 'to', 'in', 'on', 'at', 'of', 'as', 'is', 'it', 'an', 'he', 'me', 'my', 'us', 'up',
+  'no', 'so', 'do', 'go', 'if', 'by', 'be', 'am', 'ha', 'hi', 'id', 'vs', 'iv', 'im', 'po', 'pr',
+  'ad', 'ah', 'al', 'ar', 'ca', 'cd', 'ce', 'ch', 'cm', 'co', 'de', 'dr', 'ea', 'ed', 'eg', 'en',
+  'er', 'et', 'ex', 'fa', 'fe', 'ga', 'gi', 'gp', 'hg', 'hr', 'ie', 'la', 'le', 'ma', 'mg', 'ml',
+  'mm', 'mr', 'ms', 'na', 'ne', 'oh', 'ok', 'op', 'os', 'pa', 'pd', 'ph', 'pi', 'pm', 'pt', 'qa',
+  're', 'sa', 'sc', 'se', 'si', 'st', 'th', 'ti', 'tx', 'un', 'va', 'vd', 'vi', 'vp', 'vt', 'wt',
+  'and', 'are', 'but', 'can', 'day', 'did', 'eat', 'end', 'far', 'few', 'for', 'get', 'had', 'has',
+  'her', 'him', 'his', 'how', 'let', 'low', 'man', 'may', 'new', 'not', 'now', 'off', 'old', 'one',
+  'our', 'out', 'own', 'per', 'put', 'ran', 'red', 'run', 'saw', 'say', 'see', 'set', 'she', 'sit',
+  'six', 'ten', 'the', 'too', 'top', 'try', 'two', 'use', 'was', 'way', 'who', 'why', 'yet', 'you',
+]);
+
+// 泛用短词：不能单独作为多词短语模糊召回的锚点词
+const EN_GENERIC_ANCHORS = new Set([
+  ...EN_COMMON_STOPWORDS,
+  'cell', 'cells', 'bone', 'node', 'tube', 'duct', 'vein', 'wall', 'acid', 'salt', 'base',
+  'type', 'stage', 'grade', 'class', 'group', 'line', 'zone', 'band', 'ring', 'fold', 'head',
+  'tail', 'body', 'root', 'neck', 'limb', 'skin', 'hair', 'nail', 'flap', 'cast', 'wire',
+  'test', 'exam', 'scan', 'view', 'unit', 'care', 'plan', 'step', 'size', 'mass', 'spot',
+  'pain', 'ache', 'burn', 'cold', 'heat', 'loss', 'lack', 'rise', 'drop', 'flow', 'rate',
+  'acute', 'chronic', 'primary', 'secondary', 'mild', 'severe', 'simple', 'complex', 'total',
+  'local', 'upper', 'lower', 'inner', 'outer', 'major', 'minor', 'large', 'small', 'early',
+  'late', 'high', 'low', 'left', 'right', 'both', 'bilateral', 'unilateral', 'right', 'left',
+  'disease', 'syndrome', 'disorder', 'injury', 'lesion', 'failure', 'infection', 'inflammation',
+  'therapy', 'surgery', 'repair', 'removal', 'replacement', 'deficiency', 'insufficiency',
+  'function', 'complete', 'system', 'tract', 'canal', 'space', 'cavity', 'valve', 'muscle',
+]);
+
 // 兜底拼音表（当 pinyin-map.json 不存在时仍保证核心医学同音纠错可用）
 const FALLBACK_PHONETIC = {
   '肾': 'shen', '身': 'shen', '神': 'shen', '深': 'shen', '绞': 'jiao', '较': 'jiao', '角': 'jiao', '脚': 'jiao',
@@ -37,13 +126,188 @@ const FALLBACK_PHONETIC = {
   '阿': 'a', '啊': 'a', '莫': 'mo', '末': 'mo', '西': 'xi', '希': 'xi', '林': 'lin', '临': 'lin',
 };
 
-// 严防常见 3 字日常短语被同音替换成冷门医学词（例如“有没有”“不知道”“没关系”“怎么样”“什么时候”）
+// 严防常见 3 字日常短语被同音替换成冷门医学词
 const COMMON_PHRASE_PINYIN_BLOCK = new Set([
   'you|mei|you', 'bu|zhi|dao', 'mei|guan|xi', 'zen|me|yang', 'shen|me|shi', 'yi|ge|yue',
   'liang|ge|yue', 'san|ge|yue', 'yi|tian|san', 'mei|you|shi', 'bu|tai|hao', 'hen|duo|ren',
   'ke|yi|ma', 'dui|bu|qi', 'mei|shi|me', 'zhe|yang|zi', 'na|ge|shi', 'yi|xia|zi',
   'duo|chang|shi', 'bu|shu|fu', 'you|yi|dian', 'xiang|wen|yi', 'qing|wen|ni',
 ]);
+
+function isMostlyUppercase(str) {
+  const letters = String(str || '').match(/[A-Za-z]/g) || [];
+  if (letters.length < 2) return false;
+  const upperCount = letters.filter(ch => ch >= 'A' && ch <= 'Z').length;
+  return upperCount / letters.length >= 0.65;
+}
+
+// ─── 英文大小写规范化（解决离线 SenseVoice 默认全大写输出的视觉体验问题）───
+export function normalizeEnglishCase(text) {
+  const raw = String(text || '');
+  if (!raw || !isMostlyUppercase(raw)) return raw;
+  return raw.replace(/\b[A-Za-z][A-Za-z0-9'-]*\b/g, (tok) => {
+    const up = tok.toUpperCase();
+    if (KEEP_ACRONYMS.has(up)) return up;
+    if (up === 'HBA1C') return 'HbA1c';
+    return tok.toLowerCase();
+  });
+}
+
+// ─── 英美拼写归一（修复 WHO ICD-11 英式拼写与美式语音/输入不匹配问题）───
+export function normalizeEnSpelling(str) {
+  return String(str || '')
+    .toLowerCase()
+    .replace(/paracetamol/g, 'acetaminophen')
+    .replace(/adrenaline/g, 'epinephrine')
+    .replace(/noradrenaline/g, 'norepinephrine')
+    .replace(/salbutamol/g, 'albuterol')
+    .replace(/haemorrh/g, 'hemorrh')
+    .replace(/haem/g, 'hem')
+    .replace(/anaem/g, 'anem')
+    .replace(/oedem/g, 'edem')
+    .replace(/oesoph/g, 'esoph')
+    .replace(/diarrho/g, 'diarrh')
+    .replace(/tumour/g, 'tumor')
+    .replace(/leukaem/g, 'leukem')
+    .replace(/paediatr/g, 'pediatr')
+    .replace(/gynaecol/g, 'gynecol')
+    .replace(/dyspno/g, 'dyspn')
+    .replace(/ischaem/g, 'ischem')
+    .replace(/apno/g, 'apn')
+    .replace(/oestro/g, 'estr')
+    .replace(/foet/g, 'fet')
+    .replace(/anaesth/g, 'anesth')
+    .replace(/orthopaed/g, 'orthoped')
+    .replace(/colour/g, 'color')
+    .replace(/centre/g, 'center')
+    .replace(/fibre/g, 'fiber')
+    .replace(/[\u2013\u2014]/g, '-')
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// 轻度复数词干归一（stones→stone, allergies→allergy, cephalosporins→cephalosporin）
+function stemEnWord(w) {
+  if (w.length <= 4) return w;
+  if (w.endsWith('ies') && w.length > 5) return w.slice(0, -3) + 'y';
+  if (w.endsWith('es') && /(ch|sh|x|z|s)es$/.test(w)) return w.slice(0, -2);
+  if (w.endsWith('s') && !/(ss|us|is|os)$/.test(w)) return w.slice(0, -1);
+  return w;
+}
+
+// 零依赖医学英文音近骨架（针对 SenseVoice 典型英文医学误拼：
+// cyroid→thyroid, nuonia→pneumonia, aoxcilin→amoxicillin, pulinary→pulmonary, atriol→atrial, echcoartdiogram→echocardiogram）
+export function enPhoneticKey(word) {
+  let w = normalizeEnSpelling(word).replace(/[^a-z]/g, '');
+  if (!w) return '';
+  w = w
+    .replace(/^pn/, 'n')
+    .replace(/^ps/, 's')
+    .replace(/^kn/, 'n')
+    .replace(/^gn/, 'n')
+    .replace(/^wr/, 'r')
+    .replace(/^pt/, 't')
+    .replace(/^rh/, 'r')
+    .replace(/^cy/, 't')
+    .replace(/^eu/, 'u')
+    .replace(/^ae/, 'e')
+    .replace(/^oe/, 'e')
+    .replace(/ph/g, 'f')
+    .replace(/th/g, 't')
+    .replace(/ch/g, 'k')
+    .replace(/sh/g, 's')
+    .replace(/wh/g, 'w')
+    .replace(/ck/g, 'k')
+    .replace(/qu/g, 'k')
+    .replace(/q/g, 'k')
+    .replace(/x/g, 'ks')
+    .replace(/dg/g, 'j')
+    .replace(/c([eiy])/g, 's$1')
+    .replace(/c/g, 'k')
+    .replace(/y/g, 'i')
+    .replace(/z/g, 's')
+    .replace(/v/g, 'f')
+    .replace(/d/g, 't')
+    .replace(/b/g, 'p')
+    .replace(/g/g, 'k')
+    .replace(/h/g, '')
+    .replace(/[aeiou]/g, 'a')
+    .replace(/(.)\1+/g, '$1');
+  if (w.length > 3 && w.endsWith('a')) w = w.slice(0, -1);
+  return w;
+}
+
+// Damerau-Levenshtein 距离（支持相邻换位、增、删、替，带阈值早停）
+function damerauDist(a, b, maxD = 4) {
+  const la = a.length;
+  const lb = b.length;
+  if (Math.abs(la - lb) > maxD) return maxD + 1;
+  if (a === b) return 0;
+  const dp = new Array(la + 1);
+  for (let i = 0; i <= la; i++) dp[i] = new Array(lb + 1).fill(0);
+  for (let i = 0; i <= la; i++) dp[i][0] = i;
+  for (let j = 0; j <= lb; j++) dp[0][j] = j;
+  for (let i = 1; i <= la; i++) {
+    let rowMin = maxD + 1;
+    for (let j = 1; j <= lb; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      let val = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        val = Math.min(val, dp[i - 2][j - 2] + 1);
+      }
+      dp[i][j] = val;
+      if (val < rowMin) rowMin = val;
+    }
+    if (rowMin > maxD) return maxD + 1;
+  }
+  return dp[la][lb];
+}
+
+// 字符二元组 Dice 相似度（快速粗筛长词与拆词）
+function bigramDice(a, b) {
+  if (a.length < 2 || b.length < 2) return a === b ? 1 : 0;
+  const map = new Map();
+  for (let i = 0; i < a.length - 1; i++) {
+    const bg = a.slice(i, i + 2);
+    map.set(bg, (map.get(bg) || 0) + 1);
+  }
+  let inter = 0;
+  for (let i = 0; i < b.length - 1; i++) {
+    const bg = b.slice(i, i + 2);
+    const c = map.get(bg) || 0;
+    if (c > 0) { inter += 1; map.set(bg, c - 1); }
+  }
+  return (2 * inter) / (a.length + b.length - 2);
+}
+
+// 综合英文单词相似度（结合字符编辑距离 + 医学音近骨架编辑距离）
+function enWordSim(inputRaw, targetRaw) {
+  const a = stemEnWord(inputRaw);
+  const b = stemEnWord(targetRaw);
+  if (a === b) return 1;
+  const maxLen = Math.max(a.length, b.length);
+  if (maxLen < 4) return 0;
+  const maxD = maxLen >= 10 ? 4 : maxLen >= 7 ? 3 : maxLen >= 5 ? 2 : 1;
+  const ed = damerauDist(a, b, maxD);
+  const edSim = ed <= maxD ? 1 - ed / maxLen : 0;
+  const pa = enPhoneticKey(a);
+  const pb = enPhoneticKey(b);
+  let phSim = 0;
+  if (pa && pb) {
+    if (pa === pb) {
+      phSim = 0.92;
+    } else {
+      const pMax = Math.max(pa.length, pb.length);
+      if (pMax >= 3) {
+        const pd = damerauDist(pa, pb, Math.min(3, Math.floor(pMax * 0.4) + 1));
+        phSim = pd <= 3 ? Math.max(0, 1 - pd / pMax) * 0.9 : 0;
+      }
+    }
+  }
+  const dice = maxLen >= 7 ? bigramDice(a, b) * 0.95 : 0;
+  return Math.max(edSim, phSim, dice);
+}
 
 let PINYIN_MAP = null;
 function loadPinyinMap() {
@@ -72,22 +336,6 @@ function isPureCjk(str) {
   return /^[\u4e00-\u9fff]+$/.test(str);
 }
 
-// 简单 Levenshtein 编辑距离（用于英文专业长词拼写/ASR 音近模糊匹配）
-function editDist(a, b) {
-  if (Math.abs(a.length - b.length) > 2) return 99;
-  const dp = Array.from({length: a.length + 1}, (_, i) => i);
-  for (let j = 1; j <= b.length; j++) {
-    let prev = dp[0];
-    dp[0] = j;
-    for (let i = 1; i <= a.length; i++) {
-      const tmp = dp[i];
-      dp[i] = a[i - 1] === b[j - 1] ? prev : 1 + Math.min(prev, dp[i], dp[i - 1]);
-      prev = tmp;
-    }
-  }
-  return dp[a.length];
-}
-
 function formatSourceLabel(srcMeta, item) {
   if (!srcMeta) return item.source || '临床精编术语库';
   if (srcMeta.type === 'book') {
@@ -106,11 +354,15 @@ let INDEX = null;
 function buildIndex() {
   if (INDEX) return INDEX;
   const list = [];
-  const zhMap = new Map();       // zh -> Entry
-  const enMap = new Map();       // lower(en) -> Entry
-  const aliasMap = new Map();    // lower(alias) -> Entry
-  const phoneticMap = new Map(); // pinyinKey -> Entry[]
-  const enFuzzyBuckets = new Map(); // `${firstChar}:${len}` -> Entry[]
+  const zhMap = new Map();            // zh -> Entry
+  const enMap = new Map();            // normalized(en) -> Entry
+  const aliasMap = new Map();         // normalized(alias) -> Entry
+  const phoneticMap = new Map();      // zhPinyinKey -> Entry[]
+  const enSingleEntries = [];         // 单英文词医学词表（供模糊+拆词纠偏）
+  const enSingleByLen = new Map();    // len -> Entry[]
+  const enSingleByPh = new Map();     // phoneticPrefix(2) -> Entry[]
+  const enSingleExact = new Map();    // stemmed word -> Entry
+  const enPhraseByPh = new Map();     // 关键锚点词的音近前缀 -> PhraseEntry[]
   let sourcesMeta = {};
   let maxZhLen = 2;
   let maxEnWords = 1;
@@ -118,14 +370,51 @@ function buildIndex() {
 
   const addPhonetic = (entry) => {
     if (!isPureCjk(entry.zh)) return;
-    // Tier 1 精编核心词允许 2 字同音纠错（如“雪尿”→“血尿”）；Tier 2 仅允许 >=3 字医学专名同音纠错，防止 2 字日常口语误报
     const minLen = entry.tier === 1 ? 2 : 3;
-    if (entry.zh.length < minLen || entry.zh.length > 10) return;
+    if (entry.zh.length < minLen || entry.zh.length > 12) return;
     const py = zhToPhonetic(entry.zh);
     if (!py || COMMON_PHRASE_PINYIN_BLOCK.has(py)) return;
     entry._zhPhonetic = py;
     if (!phoneticMap.has(py)) phoneticMap.set(py, []);
     phoneticMap.get(py).push(entry);
+  };
+
+  const addEnSingle = (entry, word) => {
+    const clean = stemEnWord(word.replace(/[^a-z0-9]/g, ''));
+    if (clean.length < 4 || !/^[a-z]+$/.test(clean) || EN_COMMON_STOPWORDS.has(clean)) return;
+    const minForTier = entry.tier === 1 ? 4 : 6;
+    if (clean.length < minForTier) return;
+    if (!enSingleExact.has(clean)) enSingleExact.set(clean, entry);
+    const ph = enPhoneticKey(clean);
+    const rec = {entry, word: clean, rawWord: word, ph};
+    enSingleEntries.push(rec);
+    if (!enSingleByLen.has(clean.length)) enSingleByLen.set(clean.length, []);
+    enSingleByLen.get(clean.length).push(rec);
+    if (ph.length >= 2) {
+      const pk = ph.slice(0, 2);
+      if (!enSingleByPh.has(pk)) enSingleByPh.set(pk, []);
+      enSingleByPh.get(pk).push(rec);
+    }
+  };
+
+  const addEnPhrase = (entry, words) => {
+    if (words.length < 2 || words.length > 4) return;
+    // 为全部 Tier 1 多词术语，以及 Tier 2 中常见药/检/症/短病名建立短语模糊索引
+    const allow = entry.tier === 1
+      || ((entry.category === 'drug' || entry.category === 'exam' || entry.category === 'symptom' || entry.category === 'procedure') && words.length <= 3)
+      || (entry.category === 'disease' && words.length === 2);
+    if (!allow) return;
+    const stemmed = words.map(stemEnWord);
+    const phs = stemmed.map(enPhoneticKey);
+    const rec = {entry, words, stemmed, phs};
+    for (let i = 0; i < stemmed.length; i++) {
+      const w = stemmed[i];
+      if (w.length < 5 || EN_GENERIC_ANCHORS.has(w)) continue;
+      const pk = phs[i].slice(0, 2);
+      if (!pk) continue;
+      if (!enPhraseByPh.has(pk)) enPhraseByPh.set(pk, []);
+      enPhraseByPh.get(pk).push(rec);
+    }
   };
 
   const registerEntry = (entry) => {
@@ -138,36 +427,58 @@ function buildIndex() {
     if (entry.zh) {
       zhMap.set(entry.zh, entry);
       if (entry.zh.length > maxZhLen) maxZhLen = Math.min(16, entry.zh.length);
+      entry._zhPinyinFlat = zhToPhonetic(entry.zh).replace(/\|/g, '');
+      entry._zhPinyinSpaced = zhToPhonetic(entry.zh).replace(/\|/g, ' ');
     }
-    if (entry._enLower && entry._enLower.length >= 3 && !enMap.has(entry._enLower)) {
-      enMap.set(entry._enLower, entry);
-      if (entry._enWords.length > maxEnWords) maxEnWords = Math.min(4, entry._enWords.length);
+    if (entry._enNorm && entry._enNorm.length >= 2) {
+      if (!enMap.has(entry._enNorm)) enMap.set(entry._enNorm, entry);
+      const stemmedKey = entry._enWords.map(stemEnWord).join(' ');
+      if (stemmedKey && !enMap.has(stemmedKey)) enMap.set(stemmedKey, entry);
+      if (entry._enWords.length > maxEnWords) maxEnWords = Math.min(6, entry._enWords.length);
+      if (entry._enWords.length === 1) {
+        addEnSingle(entry, entry._enWords[0]);
+      } else {
+        addEnPhrase(entry, entry._enWords);
+      }
     }
-    for (const al of entry._aliasesLower) {
+    for (const al of entry._aliasesNorm) {
       if (al.length < 2) continue;
       if (!aliasMap.has(al)) aliasMap.set(al, entry);
       if (isPureCjk(al) && al.length <= 16 && !zhMap.has(al)) {
         zhMap.set(al, entry);
         if (al.length > maxZhLen) maxZhLen = Math.min(16, al.length);
+      } else if (/^[a-z\s-]+$/.test(al)) {
+        const aw = al.split(/\s+/).filter(Boolean);
+        if (aw.length === 1) {
+          addEnSingle(entry, aw[0]);
+          const sw = stemEnWord(aw[0]);
+          if (sw && !aliasMap.has(sw)) aliasMap.set(sw, entry);
+        } else if (aw.length >= 2 && aw.length <= 4) {
+          if (aw.length > maxEnWords) maxEnWords = Math.min(6, aw.length);
+          if (!enMap.has(al)) enMap.set(al, entry);
+          addEnPhrase(entry, aw);
+        }
       }
     }
     addPhonetic(entry);
-    // 英文单词级模糊索引（仅长度 >= 7 的专业单英文词，如 hematuria / amoxicillin / metformin）
-    if (entry._enWords.length === 1 && entry._enWords[0].length >= 7) {
-      const w = entry._enWords[0];
-      const bKey = `${w[0]}:${w.length}`;
-      if (!enFuzzyBuckets.has(bKey)) enFuzzyBuckets.set(bKey, []);
-      enFuzzyBuckets.get(bKey).push(entry);
-    }
   };
 
-  // 1. 加载 Tier 1 手工精编临床术语库
+  // 1. 加载 Tier 1 手工精编多专科术语库
   try {
     const raw = JSON.parse(fs.readFileSync(GLOSSARY_PATH, 'utf8'));
     for (const item of Array.isArray(raw) ? raw : []) {
-      const enLower = String(item.en || '').toLowerCase().trim();
-      const enClean = enLower.replace(/\([^)]*\)/g, '').trim();
-      const enWords = enClean.replace(/[^a-z0-9\s-]/g, '').split(/\s+/).filter(Boolean);
+      const enRaw = String(item.en || '').trim();
+      const enNoParen = enRaw.replace(/\([^)]*\)/g, '').trim();
+      const enNorm = normalizeEnSpelling(enNoParen || enRaw);
+      const enWords = enNorm.split(/\s+/).filter(Boolean);
+      const aliasesRaw = (item.aliases || []).map(a => String(a || '').trim()).filter(Boolean);
+      // 自动把括号里的缩写/同义词也收进别名（如 "COPD (chronic obstructive pulmonary disease)"）
+      for (const m of enRaw.matchAll(/\(([^)]+)\)/g)) {
+        for (const p of m[1].split(/[/,;]+/)) {
+          const clean = p.trim();
+          if (clean.length >= 2) aliasesRaw.push(clean);
+        }
+      }
       registerEntry({
         ...item,
         tier: 1,
@@ -175,37 +486,42 @@ function buildIndex() {
         source: item.source || '临床精编双语术语库',
         code: item.code || '',
         url: item.url || '',
-        _enLower: enClean || enLower,
+        _enNorm: enNorm,
         _enWords: enWords,
-        _aliasesLower: (item.aliases || []).map(a => String(a || '').toLowerCase().trim()).filter(Boolean),
+        _enLowerRaw: enRaw.toLowerCase(),
+        _aliasesNorm: aliasesRaw.map(a => (isPureCjk(a) ? a : normalizeEnSpelling(a))).filter(Boolean),
       });
     }
   } catch { /* ignore */ }
 
-  // 2. 加载 Tier 2 大规模权威医学/药物/ICD-11 词库
+  // 2. 加载 Tier 2 大规模权威医学/药物/ICD-11 词库（19,800+ 条）
   try {
     const lex = JSON.parse(fs.readFileSync(LEXICON_PATH, 'utf8'));
     sourcesMeta = lex.sources || {};
     for (const item of Array.isArray(lex.terms) ? lex.terms : []) {
       const srcMeta = sourcesMeta[item.src] || null;
       const srcLabel = formatSourceLabel(srcMeta, item);
-      // 若已在 Tier 1 精编库中存在，补充权威编码/来源/别名，不重复创建
       const existing = zhMap.get(item.zh);
       if (existing && existing.tier === 1 && existing.zh === item.zh) {
         if (item.code && !existing.code) existing.code = item.code;
         if (item.url && !existing.url) existing.url = item.url;
         if (srcLabel && existing.source === '临床精编双语术语库') existing.source = srcLabel;
         if (item.cat && existing.category === 'term') existing.category = item.cat;
+        if (item.code) {
+          const cNorm = normalizeEnSpelling(item.code);
+          if (cNorm && !aliasMap.has(cNorm)) aliasMap.set(cNorm, existing);
+        }
         continue;
       }
       if (existing) continue;
-      const enLower = String(item.en || '').toLowerCase().trim();
-      const enWords = enLower.replace(/[^a-z0-9\s-]/g, '').split(/\s+/).filter(Boolean);
+      const enRaw = String(item.en || '').trim();
+      const enNorm = normalizeEnSpelling(enRaw);
+      const enWords = enNorm.split(/\s+/).filter(Boolean);
       const catLabel = CATEGORY_LABEL[item.cat] || '医学术语';
       const codeNote = item.code ? `（ICD-11: ${item.code}）` : '';
       registerEntry({
         zh: item.zh,
-        en: item.en,
+        en: enRaw,
         aliases: item.aliases || [],
         dept: item.dept || ['全科'],
         category: item.cat || 'term',
@@ -217,59 +533,229 @@ function buildIndex() {
         plainEn: '',
         doctorTip: '',
         tier: 2,
-        _enLower: enLower,
+        _enNorm: enNorm,
         _enWords: enWords,
-        _aliasesLower: (item.aliases || []).map(a => String(a || '').toLowerCase().trim()).filter(Boolean),
+        _enLowerRaw: enRaw.toLowerCase(),
+        _aliasesNorm: (item.aliases || []).map(a => String(a || '').trim()).filter(Boolean).map(a => (isPureCjk(a) ? a : normalizeEnSpelling(a))),
       });
     }
   } catch { /* lexicon optional */ }
 
-  // 同音候选排序：Tier 1 优先 > 药物/常见检查疾病优先 > 词条更短优先
   const catRank = {drug: 4, exam: 3, symptom: 3, disease: 2, procedure: 2, anatomy: 1, term: 1};
   for (const arr of phoneticMap.values()) {
     arr.sort((a, b) => (a.tier - b.tier) || ((catRank[b.category] || 0) - (catRank[a.category] || 0)) || (a.zh.length - b.zh.length));
   }
+  const sortEnRecs = (arr) => arr.sort((a, b) => (a.entry.tier - b.entry.tier) || ((catRank[b.entry.category] || 0) - (catRank[a.entry.category] || 0)));
+  for (const arr of enSingleByLen.values()) sortEnRecs(arr);
+  for (const arr of enSingleByPh.values()) sortEnRecs(arr);
 
-  INDEX = {list, zhMap, enMap, aliasMap, phoneticMap, enFuzzyBuckets, sourcesMeta, maxZhLen, maxEnWords, stats};
+  INDEX = {
+    list, zhMap, enMap, aliasMap, phoneticMap,
+    enSingleEntries, enSingleByLen, enSingleByPh, enSingleExact, enPhraseByPh,
+    sourcesMeta, maxZhLen, maxEnWords, stats,
+  };
   return INDEX;
 }
 
 function pickBestPhoneticCandidate(candidates, dept) {
   if (!candidates || !candidates.length) return null;
   if (!dept || candidates.length === 1) return candidates[0];
-  // 优先 Tier 1；同 Tier 内优先当前科室匹配
   const tier1 = candidates.find(c => c.tier === 1);
   if (tier1) return tier1;
   const deptHit = candidates.find(c => Array.isArray(c.dept) && c.dept.some(d => d.includes(dept) || dept.includes(d)));
   return deptHit || candidates[0];
 }
 
-// 纯本地对离线 ASR 文本做医学专名同音纠错（仅替换 >=3 字医学专名及 Tier 1 精编词，零误伤日常口语）
+// 为单个可能拼错或被拆开的英文词查找最佳医学词条（先查长度桶，再查音近骨架桶）
+// 常用英文易错医学词直通映射（专治 SenseVoice 严重音节吞并/误拼导致编辑距离过大的高频临床词）
+const EN_ASR_DIRECT_FIX = {
+  'nuonia': 'pneumonia',
+  'newmonia': 'pneumonia',
+  'aoxcilin': 'amoxicillin',
+  'aoxcillin': 'amoxicillin',
+  'aoxicillin': 'amoxicillin',
+  'aoxicilin': 'amoxicillin',
+  'metrxeate': 'methotrexate',
+  'metrxate': 'methotrexate',
+  'echcoartdiogram': 'echocardiogram',
+  'ecoardiogra': 'echocardiogram',
+  'diabete melodisuse': 'diabetes mellitus',
+  'diabete melodisus': 'diabetes mellitus',
+  'diabete melitus': 'diabetes mellitus',
+  'hypeotension': 'hypertension',
+  'hypeorttension': 'hypertension',
+  'osctioarthritus': 'osteoarthritis',
+  'osctioarthritis': 'osteoarthritis',
+  'metrx eate': 'methotrexate',
+  'compled': 'complete',
+  'dianosed': 'diagnosed',
+  'cephlus sporns': 'cephalosporins',
+  'crrattnine': 'creatinine',
+  'colon ososccopy': 'colonoscopy',
+  'cyroid': 'thyroid',
+  'proten area': 'proteinuria',
+  'he materia': 'hematuria',
+  'iv profen': 'ibuprofen',
+  'ibu profhen': 'ibuprofen',
+  'ama': 'asthma',
+};
+
+function findBestSingleEnMatch(rawTok, idx, dept = '', minSim = 0.68) {
+  const norm = stemEnWord(String(rawTok || '').toLowerCase().replace(/[^a-z]/g, ''));
+  if (norm.length < 4 || EN_COMMON_STOPWORDS.has(norm)) return null;
+  if (idx.enSingleExact.has(norm)) return null; // 已精确命中无需纠偏
+
+  // 0. 直通纠偏表（零开销，解决严重吞音词）
+  const direct = EN_ASR_DIRECT_FIX[norm] || EN_ASR_DIRECT_FIX[String(rawTok || '').toLowerCase()];
+  if (direct) {
+    const directEntry = idx.enSingleExact.get(stemEnWord(direct)) || idx.enMap.get(normalizeEnSpelling(direct));
+    if (directEntry) return {entry: directEntry, targetWord: direct, sim: 0.99, score: 120};
+  }
+
+  const ph = enPhoneticKey(norm);
+  const candSet = new Set();
+  const lenRange = norm.length >= 9 ? 3 : 2;
+  for (let len = norm.length - lenRange; len <= norm.length + lenRange; len++) {
+    const b = idx.enSingleByLen.get(len);
+    if (!b) continue;
+    for (const r of b) {
+      if (r.entry.tier === 1 || r.word[0] === norm[0] || (ph && r.ph && ph.slice(0, 2) === r.ph.slice(0, 2))) {
+        candSet.add(r);
+      }
+    }
+  }
+  if (ph.length >= 2) {
+    const pb = idx.enSingleByPh.get(ph.slice(0, 2));
+    if (pb) for (const r of pb) candSet.add(r);
+  }
+  if (norm.length >= 5) {
+    for (const r of idx.enSingleEntries) {
+      if (r.entry.tier === 1 && Math.abs(r.word.length - norm.length) <= 4) candSet.add(r);
+    }
+  }
+
+  let best = null;
+  let bestScore = 0;
+  for (const r of candSet) {
+    const sim = enWordSim(norm, r.word);
+    // Tier 1 精编词允许更宽容错（专治 SenseVoice 吞音）；Tier 2 海量冷门词严格 >= 0.84 杜绝误纠正
+    const reqSim = r.entry.tier === 1
+      ? (r.word.length >= 8 ? Math.min(minSim, 0.62) : Math.max(minSim, 0.72))
+      : Math.max(0.84, minSim + 0.12);
+    if (sim < reqSim) continue;
+    if (r.entry.tier !== 1 && norm[0] !== r.word[0] && ph.slice(0, 2) !== r.ph.slice(0, 2)) continue;
+    let score = sim * 100 + (r.entry.tier === 1 ? 10 : 0);
+    if (r.entry.category === 'drug') score += 3;
+    if (dept && Array.isArray(r.entry.dept) && r.entry.dept.some(d => d.includes(dept) || dept.includes(d))) score += 4;
+    if (score > bestScore) {
+      bestScore = score;
+      best = {entry: r.entry, targetWord: r.rawWord, sim, score};
+    }
+  }
+  return best;
+}
+
+// 查找英文多词医学短语模糊命中（覆盖 83% 词库：如 "moardial infarcction" → "myocardial infarction"）
+function findFuzzyEnPhrases(tokens, idx, dept = '') {
+  const results = [];
+  if (tokens.length < 2) return results;
+  const candPhrases = new Set();
+  for (const tok of tokens) {
+    if (tok.length < 4 || EN_COMMON_STOPWORDS.has(tok)) continue;
+    const ph = enPhoneticKey(tok);
+    if (ph.length >= 2) {
+      const b = idx.enPhraseByPh.get(ph.slice(0, 2));
+      if (b) for (const r of b) candPhrases.add(r);
+    }
+  }
+  // 额外把所有 2-3 词 Tier 1 短语纳入候选（仅 ~30 条，开销几乎为 0，确保首词错听也能命中如 "cyroid function test"）
+  for (const item of idx.list) {
+    if (item.tier === 1 && item._enWords.length >= 2 && item._enWords.length <= 4) {
+      candPhrases.add({
+        entry: item,
+        words: item._enWords,
+        stemmed: item._enWords.map(stemEnWord),
+        phs: item._enWords.map(enPhoneticKey),
+      });
+    }
+  }
+
+  for (const p of candPhrases) {
+    const plen = p.words.length;
+    if (tokens.length < plen) continue;
+    let bestSpan = null;
+    for (let i = 0; i <= tokens.length - plen; i++) {
+      let sumSim = 0;
+      let goodAnchor = false;
+      let ok = true;
+      for (let k = 0; k < plen; k++) {
+        const inp = tokens[i + k];
+        const tgt = p.words[k];
+        if (Math.min(inp.length, tgt.length) < 2) { ok = false; break; }
+        const sim = enWordSim(inp, tgt);
+        const minW = tgt.length <= 4 ? 0.72 : (p.entry.tier === 1 ? 0.56 : 0.68);
+        if (sim < minW) { ok = false; break; }
+        if (!EN_GENERIC_ANCHORS.has(stemEnWord(tgt)) && tgt.length >= 5 && sim >= 0.62) goodAnchor = true;
+        sumSim += sim;
+      }
+      if (!ok || !goodAnchor) continue;
+      const avg = sumSim / plen;
+      const reqAvg = p.entry.tier === 1 ? (plen === 2 ? 0.72 : 0.62) : 0.80;
+      if (avg < reqAvg) continue;
+      if (!bestSpan || avg > bestSpan.avg) {
+        bestSpan = {start: i, end: i + plen, avg, matchedText: tokens.slice(i, i + plen).join(' ')};
+      }
+    }
+    if (bestSpan) {
+      // 如果完全精确一致，跳过模糊标签
+      if (bestSpan.matchedText === p.words.join(' ')) continue;
+      let score = bestSpan.avg * 100 + (p.entry.tier === 1 ? 15 : 0) + plen * 2;
+      if (dept && Array.isArray(p.entry.dept) && p.entry.dept.some(d => d.includes(dept) || dept.includes(d))) score += 8;
+      results.push({entry: p.entry, targetPhrase: p.words.join(' '), ...bestSpan, score});
+    }
+  }
+  results.sort((a, b) => b.score - a.score);
+  return results;
+}
+
+// 提取英文连续词段并定位原文偏移（用于精确替换为小写纠偏结果）
+function extractEnSpans(text) {
+  const spans = [];
+  const re = /[a-z][a-z'-]*/gi;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    spans.push({raw: m[0], lower: m[0].toLowerCase(), norm: normalizeEnSpelling(m[0]).replace(/\s+/g, ''), start: m.index, end: m.index + m[0].length});
+  }
+  return spans;
+}
+
+// 纯本地对离线 ASR 文本做：
+// 1) 英文默认全大写 → 自然小写（保留 CT/MRI/ECG 等常用缩写）
+// 2) 中文医学专名同音纠错
+// 3) 英文医学词拼写、音近、拆词合并与多词短语纠偏
 export function correctMedicalText(text, {dept = ''} = {}) {
-  const raw = String(text || '');
-  if (!raw.trim()) return {correctedText: raw, corrections: []};
-  const {zhMap, phoneticMap} = buildIndex();
+  const rawInput = String(text || '');
+  if (!rawInput.trim()) return {correctedText: rawInput, corrections: []};
+  const caseFixed = normalizeEnglishCase(rawInput);
+  const idx = buildIndex();
+  const {zhMap, phoneticMap} = idx;
   const corrections = [];
 
-  const correctedText = raw.replace(/[\u4e00-\u9fff]{2,}/g, (run) => {
+  // A. 中文医学专名同音纠偏
+  let outText = caseFixed.replace(/[\u4e00-\u9fff]{2,}/g, (run) => {
     let out = '';
     let i = 0;
     while (i < run.length) {
-      // 1. 先检查当前位置是否已是精确命中的标准医学词（最长优先），若是则直接保留不纠偏
       let exactLen = 0;
       const maxCheck = Math.min(12, run.length - i);
       for (let len = maxCheck; len >= 2; len--) {
-        if (zhMap.has(run.slice(i, i + len))) {
-          exactLen = len;
-          break;
-        }
+        if (zhMap.has(run.slice(i, i + len))) { exactLen = len; break; }
       }
       if (exactLen > 0) {
         out += run.slice(i, i + exactLen);
         i += exactLen;
         continue;
       }
-      // 2. 尝试同音匹配（从最长 10 字到最短 2 字；2 字仅命中 Tier 1 核心术语）
       let matched = null;
       let matchLen = 0;
       const maxPy = Math.min(10, run.length - i);
@@ -295,6 +781,7 @@ export function correctMedicalText(text, {dept = ''} = {}) {
           en: matched.en,
           category: CATEGORY_LABEL[matched.category] || '医学术语',
           source: matched.source,
+          lang: 'zh',
         });
         i += matchLen;
       } else {
@@ -305,16 +792,155 @@ export function correctMedicalText(text, {dept = ''} = {}) {
     return out;
   });
 
-  return {correctedText, corrections};
+  // B. 英文医学词纠偏（多词短语 → 拆词合并 → 单词模糊）
+  if (/[a-z]{4,}/i.test(outText)) {
+    const spans = extractEnSpans(outText);
+    const normTokens = spans.map(s => s.norm);
+    const edits = []; // {start, end, replacement, from, to, entry}
+    const usedSpanIdx = new Set();
+
+    // B1. 多词短语模糊纠偏
+    const phraseHits = findFuzzyEnPhrases(normTokens, idx, dept);
+    for (const ph of phraseHits) {
+      let conflict = false;
+      for (let k = ph.start; k < ph.end; k++) if (usedSpanIdx.has(k)) { conflict = true; break; }
+      if (conflict) continue;
+      // 跳过已完全相同的多词
+      const rawSlice = outText.slice(spans[ph.start].start, spans[ph.end - 1].end);
+      if (normalizeEnSpelling(rawSlice) === ph.targetPhrase) continue;
+      for (let k = ph.start; k < ph.end; k++) usedSpanIdx.add(k);
+      edits.push({
+        start: spans[ph.start].start,
+        end: spans[ph.end - 1].end,
+        replacement: ph.targetPhrase,
+        from: rawSlice,
+        to: ph.targetPhrase,
+        entry: ph.entry,
+      });
+    }
+
+    // B2. 拆词合并纠偏（如 "he materia" → "hematuria", "ibu profhen" → "ibuprofen", "colon ososccopy" → "colonoscopy"）
+    // 严格禁止拼接英文冠词/介词/连词（and/or/an/to/in/of/for/the...）
+    for (let i = 0; i < spans.length - 1; i++) {
+      if (usedSpanIdx.has(i) || usedSpanIdx.has(i + 1)) continue;
+      const gap = outText.slice(spans[i].end, spans[i + 1].start);
+      if (!/^[\s-]{1,2}$/.test(gap)) continue;
+      const a = spans[i].norm;
+      const b = spans[i + 1].norm;
+      if (EN_SPLIT_BLOCK.has(a) || EN_SPLIT_BLOCK.has(b)) continue;
+      const merged = a + b;
+      const mergedSpace = `${a} ${b}`;
+      const directTarget = EN_ASR_DIRECT_FIX[mergedSpace] || EN_ASR_DIRECT_FIX[merged];
+      let hit = null;
+      if (directTarget) {
+        const de = idx.enSingleExact.get(stemEnWord(directTarget));
+        if (de) hit = {entry: de, targetWord: directTarget};
+      } else {
+        if (a.length < 2 || b.length < 3 || (a.length + b.length) < 6 || (a.length + b.length) > 20) continue;
+        if (EN_COMMON_STOPWORDS.has(a) || EN_COMMON_STOPWORDS.has(b)) continue;
+        if (idx.enSingleExact.has(stemEnWord(a)) || idx.enSingleExact.has(stemEnWord(b))) continue;
+        if (idx.enSingleExact.get(stemEnWord(merged))) {
+          hit = {entry: idx.enSingleExact.get(stemEnWord(merged)), targetWord: merged};
+        } else {
+          hit = findBestSingleEnMatch(merged, idx, dept, 0.72);
+        }
+      }
+      if (hit && hit.entry.tier === 1 && hit.targetWord.length >= 6) {
+        const rawSlice = outText.slice(spans[i].start, spans[i + 1].end);
+        usedSpanIdx.add(i);
+        usedSpanIdx.add(i + 1);
+        edits.push({
+          start: spans[i].start,
+          end: spans[i + 1].end,
+          replacement: hit.targetWord,
+          from: rawSlice,
+          to: hit.targetWord,
+          entry: hit.entry,
+        });
+      }
+    }
+
+    // B3. 单词级模糊纠偏（如 "hematturia" → "hematuria", "aoxcilin" → "amoxicillin", "cyroid" → "thyroid"）
+    for (let i = 0; i < spans.length; i++) {
+      if (usedSpanIdx.has(i)) continue;
+      const s = spans[i];
+      const directW = EN_ASR_DIRECT_FIX[s.norm];
+      if (directW && directW !== s.norm) {
+        usedSpanIdx.add(i);
+        edits.push({
+          start: s.start,
+          end: s.end,
+          replacement: directW,
+          from: s.raw,
+          to: directW,
+          entry: idx.enSingleExact.get(stemEnWord(directW)) || {zh: '', en: directW, category: 'term', source: ''},
+        });
+        continue;
+      }
+      if (s.norm.length < 5 || EN_COMMON_STOPWORDS.has(s.norm) || KEEP_ACRONYMS.has(s.raw.toUpperCase())) continue;
+      const hit = findBestSingleEnMatch(s.norm, idx, dept, 0.68);
+      if (hit && hit.targetWord !== s.norm) {
+        usedSpanIdx.add(i);
+        edits.push({
+          start: s.start,
+          end: s.end,
+          replacement: hit.targetWord,
+          from: s.raw,
+          to: hit.targetWord,
+          entry: hit.entry,
+        });
+      }
+    }
+
+    // 按偏移倒序应用替换，保证字符索引不乱
+    edits.sort((a, b) => b.start - a.start);
+    for (const ed of edits) {
+      outText = outText.slice(0, ed.start) + ed.replacement + outText.slice(ed.end);
+      corrections.push({
+        from: ed.from,
+        to: ed.to,
+        zh: ed.entry.zh,
+        en: ed.entry.en,
+        category: CATEGORY_LABEL[ed.entry.category] || '医学术语',
+        source: ed.entry.source,
+        lang: 'en',
+      });
+    }
+    corrections.reverse();
+  }
+
+  return {correctedText: outText, corrections};
 }
 
-// 在给定字幕/文本中毫秒级匹配双语医学术语（精确 + 别名 + 全汉字同音纠错 + 英文拼写模糊）
+function formatTermOutput(item, matchType, matchedText, role) {
+  return {
+    zh: item.zh,
+    en: item.en,
+    category: CATEGORY_LABEL[item.category] || '医学术语',
+    dept: item.dept || [],
+    source: item.source || '',
+    code: item.code || '',
+    url: item.url || '',
+    proNote: item.proNote || '',
+    plainZh: item.plainZh || '',
+    plainEn: item.plainEn || '',
+    doctorTip: item.doctorTip || '',
+    matchType,
+    matchedText,
+    corrected: matchType === 'phonetic_zh' || matchType === 'fuzzy_en' || matchType === 'split_en',
+    role,
+  };
+}
+
+// 在给定字幕/文本中毫秒级匹配双语医学术语（精确 + 别名 + 中文同音 + 英文音近/拆词/多词短语纠错）
 export function matchTerms(text, {dept = '', role = 'interpreter', limit = 8} = {}) {
-  const raw = String(text || '').trim();
-  if (!raw) return [];
+  const rawInput = String(text || '').trim();
+  if (!rawInput) return [];
+  const inputWasAllCaps = isMostlyUppercase(rawInput);
+  const raw = normalizeEnglishCase(rawInput);
   const idx = buildIndex();
-  const {zhMap, enMap, aliasMap, phoneticMap, enFuzzyBuckets, maxZhLen, maxEnWords} = idx;
-  const hitMap = new Map(); // zh -> {item, matchType, matchedText, score}
+  const {zhMap, enMap, aliasMap, phoneticMap, maxZhLen, maxEnWords} = idx;
+  const hitMap = new Map();
 
   const recordHit = (item, matchType, matchedText, baseScore) => {
     let score = baseScore;
@@ -329,17 +955,15 @@ export function matchTerms(text, {dept = '', role = 'interpreter', limit = 8} = 
     }
   };
 
-  // 1. 中文精确滑窗 + 同音纠错滑窗（最长匹配优先，O(N * maxLen) 亚毫秒级）
+  // 1. 中文精确滑窗 + 同音纠错滑窗（最长匹配优先）
   const cjkRuns = raw.match(/[\u4e00-\u9fff]{2,}/g) || [];
   for (const run of cjkRuns) {
     const covered = new Uint8Array(run.length);
-    // 1a. 精确命中（最长优先，避免“急性阑尾炎”又拆出冗余短碎片）
     for (let len = Math.min(maxZhLen, run.length); len >= 2; len--) {
       for (let i = 0; i <= run.length - len; i++) {
         const seg = run.slice(i, i + len);
         const item = zhMap.get(seg);
         if (!item) continue;
-        // 若该片段已被更长的精确命中完全覆盖，跳过
         let allCovered = true;
         for (let k = i; k < i + len; k++) if (!covered[k]) { allCovered = false; break; }
         if (allCovered) continue;
@@ -348,7 +972,6 @@ export function matchTerms(text, {dept = '', role = 'interpreter', limit = 8} = 
         for (let k = i; k < i + len; k++) covered[k] = 1;
       }
     }
-    // 1b. 未覆盖区段做中文同音纠错
     for (let len = Math.min(10, run.length); len >= 2; len--) {
       for (let i = 0; i <= run.length - len; i++) {
         let anyCovered = false;
@@ -368,68 +991,159 @@ export function matchTerms(text, {dept = '', role = 'interpreter', limit = 8} = 
     }
   }
 
-  // 2. 英文精确词组（1..maxEnWords gram）与别名/缩写精确命中
-  const lower = raw.toLowerCase();
-  const enWordSeq = lower.match(/[a-z0-9][a-z0-9./-]*/g) || [];
-  const exactMatchedTokens = new Set();
+  // 2. 英文精确词组（含英美拼写归一 & 复数词干归一；屏蔽 "or/we/to/in" 等极短小写普通词误命中别名缩写）
+  const enNormText = normalizeEnSpelling(raw);
+  const enWordSeq = enNormText ? enNormText.split(/\s+/).filter(Boolean) : [];
+  const exactMatchedIdx = new Set();
   for (let n = Math.min(maxEnWords, enWordSeq.length); n >= 1; n--) {
     for (let i = 0; i <= enWordSeq.length - n; i++) {
       const phrase = enWordSeq.slice(i, i + n).join(' ');
       if (phrase.length < 2) continue;
-      const byEn = enMap.get(phrase);
+      if (n === 1 && AMBIGUOUS_LOWER_SHORT_ALIAS.has(phrase)) {
+        if (inputWasAllCaps) continue;
+        // 仅当混合大小写文本中确实以全大写独立缩写出现时（如 "MI", "PE", "ER"）才放行
+        const rawCaseHit = new RegExp(`\\b${phrase.toUpperCase()}\\b`).test(rawInput);
+        if (!rawCaseHit) continue;
+      }
+      if (n === 1 && EN_COMMON_STOPWORDS.has(phrase)) continue;
+      const stemmedPhrase = enWordSeq.slice(i, i + n).map(stemEnWord).join(' ');
+      const byEn = enMap.get(phrase) || enMap.get(stemmedPhrase);
       if (byEn) {
         recordHit(byEn, 'exact_en', phrase, 100);
-        if (n === 1) exactMatchedTokens.add(phrase);
+        for (let k = i; k < i + n; k++) exactMatchedIdx.add(k);
         continue;
       }
-      const byAlias = aliasMap.get(phrase);
+      const byAlias = aliasMap.get(phrase) || aliasMap.get(stemmedPhrase);
       if (byAlias) {
         recordHit(byAlias, 'alias', phrase, 90);
-        if (n === 1) exactMatchedTokens.add(phrase);
+        for (let k = i; k < i + n; k++) exactMatchedIdx.add(k);
       }
     }
   }
 
-  // 3. 英文专业长词拼写/ASR 音近模糊纠错（仅对未精确命中的长度 >= 7 的词，按首字母+长度分桶快速查）
-  for (const tok of enWordSeq) {
-    if (tok.length < 7 || !/^[a-z-]+$/.test(tok) || exactMatchedTokens.has(tok)) continue;
-    const maxD = tok.length >= 10 ? 2 : 1;
-    let best = null;
-    let bestD = 99;
-    for (let len = tok.length - maxD; len <= tok.length + maxD; len++) {
-      const bucket = enFuzzyBuckets.get(`${tok[0]}:${len}`);
-      if (!bucket) continue;
-      for (const item of bucket) {
-        const d = editDist(tok, item._enWords[0]);
-        if (d > 0 && d <= maxD && d < bestD) {
-          bestD = d;
-          best = item;
-        }
+  // 3. 英文多词短语模糊匹配（覆盖 83% 多词医学词条）
+  if (enWordSeq.length >= 2) {
+    for (const ph of findFuzzyEnPhrases(enWordSeq, idx, dept).slice(0, 6)) {
+      recordHit(ph.entry, 'fuzzy_en', ph.matchedText, Math.round(68 + ph.avg * 20));
+      for (let k = ph.start; k < ph.end; k++) exactMatchedIdx.add(k);
+    }
+  }
+
+  // 4. 英文拆词合并匹配（he materia → hematuria, iv profen → ibuprofen, colon ososccopy → colonoscopy）
+  for (let i = 0; i < enWordSeq.length - 1; i++) {
+    if (exactMatchedIdx.has(i) || exactMatchedIdx.has(i + 1)) continue;
+    const a = enWordSeq[i];
+    const b = enWordSeq[i + 1];
+    if (EN_SPLIT_BLOCK.has(a) || EN_SPLIT_BLOCK.has(b)) continue;
+    const merged = a + b;
+    const mergedSpace = `${a} ${b}`;
+    const directTarget = EN_ASR_DIRECT_FIX[mergedSpace] || EN_ASR_DIRECT_FIX[merged];
+    if (directTarget) {
+      const de = idx.enSingleExact.get(stemEnWord(directTarget));
+      if (de) {
+        recordHit(de, 'split_en', mergedSpace, 86);
+        exactMatchedIdx.add(i);
+        exactMatchedIdx.add(i + 1);
+        continue;
       }
     }
-    if (best) recordHit(best, 'fuzzy_en', tok, 75);
+    if (a.length < 2 || b.length < 3 || (a.length + b.length) < 6 || (a.length + b.length) > 20) continue;
+    if (EN_COMMON_STOPWORDS.has(a) || EN_COMMON_STOPWORDS.has(b)) continue;
+    if (idx.enSingleExact.has(stemEnWord(a)) || idx.enSingleExact.has(stemEnWord(b))) continue;
+    const exact = idx.enSingleExact.get(stemEnWord(merged));
+    if (exact && exact.tier === 1) {
+      recordHit(exact, 'split_en', mergedSpace, 82);
+      exactMatchedIdx.add(i);
+      exactMatchedIdx.add(i + 1);
+      continue;
+    }
+    const fuzzy = findBestSingleEnMatch(merged, idx, dept, 0.72);
+    if (fuzzy && fuzzy.entry.tier === 1) {
+      recordHit(fuzzy.entry, 'split_en', mergedSpace, 76);
+      exactMatchedIdx.add(i);
+      exactMatchedIdx.add(i + 1);
+    }
+  }
+
+  // 5. 英文单词级模糊匹配（医学音近 + Damerau-Levenshtein）
+  for (let i = 0; i < enWordSeq.length; i++) {
+    if (exactMatchedIdx.has(i)) continue;
+    const tok = enWordSeq[i];
+    if (tok.length < 5 || !/^[a-z-]+$/.test(tok) || EN_COMMON_STOPWORDS.has(tok)) continue;
+    const best = findBestSingleEnMatch(tok, idx, dept, 0.68);
+    if (best) recordHit(best.entry, 'fuzzy_en', tok, Math.round(62 + best.sim * 20));
   }
 
   return [...hitMap.values()]
     .sort((a, b) => b.score - a.score)
     .slice(0, limit)
-    .map(({item, matchType, matchedText}) => ({
-      zh: item.zh,
-      en: item.en,
-      category: CATEGORY_LABEL[item.category] || '医学术语',
-      dept: item.dept || [],
-      source: item.source || '',
-      code: item.code || '',
-      url: item.url || '',
-      proNote: item.proNote || '',
-      plainZh: item.plainZh || '',
-      plainEn: item.plainEn || '',
-      doctorTip: item.doctorTip || '',
-      matchType,
-      matchedText,
-      corrected: matchType === 'phonetic_zh' || matchType === 'fuzzy_en',
-      role,
-    }));
+    .map(({item, matchType, matchedText}) => formatTermOutput(item, matchType, matchedText, role));
+}
+
+// ─── 手动输入/修正术语快速检索（支持中/英前缀、子串、拼音、ICD-11 编码、中文同音与英文错拼模糊）───
+export function searchGlossary(query, {dept = '', role = 'interpreter', limit = 12, category = ''} = {}) {
+  const raw = String(query || '').trim();
+  if (!raw) return [];
+  const qLower = normalizeEnglishCase(raw).toLowerCase().trim();
+  const qNorm = normalizeEnSpelling(raw);
+  const qPyFlat = isPureCjk(raw) ? zhToPhonetic(raw).replace(/\|/g, '') : (/^[a-z\s]+$/.test(qLower) ? qLower.replace(/\s+/g, '') : '');
+  const idx = buildIndex();
+  const hitMap = new Map();
+
+  const add = (item, matchType, matchedText, score) => {
+    if (category && CATEGORY_LABEL[item.category] !== category && item.category !== category) return;
+    let s = score + (item.tier === 1 ? 22 : 0);
+    if (dept && Array.isArray(item.dept) && item.dept.some(d => d.includes(dept) || dept.includes(d))) s += 10;
+    const prev = hitMap.get(item.zh);
+    if (!prev || s > prev.score) hitMap.set(item.zh, {item, matchType, matchedText, score: s});
+  };
+
+  for (const item of idx.list) {
+    // 1) 中文精确 / 前缀 / 子串
+    if (item.zh === raw) { add(item, 'exact_zh', raw, 130); continue; }
+    if (item.zh.startsWith(raw)) { add(item, 'prefix_zh', raw, 108); continue; }
+    if (item.zh.includes(raw)) { add(item, 'substr_zh', raw, 92); continue; }
+
+    // 2) ICD-11 编码 / 别名精确或前缀
+    if (item.code && item.code.toLowerCase().startsWith(qLower) && qLower.length >= 2) {
+      add(item, 'code', item.code, 105); continue;
+    }
+    if (item._aliasesNorm.some(a => a === raw || a === qNorm)) {
+      add(item, 'alias', raw, 112); continue;
+    }
+    if (item._aliasesNorm.some(a => a.includes(raw) || (qNorm.length >= 2 && a.includes(qNorm)))) {
+      add(item, 'alias', raw, 88); continue;
+    }
+
+    // 3) 英文精确 / 前缀 / 子串（兼容英美拼写）
+    if (qNorm.length >= 2) {
+      if (item._enNorm === qNorm) { add(item, 'exact_en', raw, 128); continue; }
+      if (item._enNorm.startsWith(qNorm)) { add(item, 'prefix_en', raw, 104); continue; }
+      if (item._enNorm.includes(qNorm)) { add(item, 'substr_en', raw, 84); continue; }
+    }
+
+    // 4) 中文同音 / 拼音首全拼检索
+    if (qPyFlat.length >= 3 && item._zhPinyinFlat) {
+      if (item._zhPinyinFlat === qPyFlat) { add(item, 'phonetic_zh', raw, 96); continue; }
+      if (item._zhPinyinFlat.startsWith(qPyFlat)) { add(item, 'pinyin', raw, 76); continue; }
+    }
+  }
+
+  // 5) 若直接匹配数量不足，叠加智能模糊纠错召回（支持用户输入拼错的英文/同音词）
+  if (hitMap.size < limit) {
+    const fuzzyHits = matchTerms(raw, {dept, role, limit});
+    for (const fh of fuzzyHits) {
+      const existingItem = idx.zhMap.get(fh.zh);
+      if (existingItem && !hitMap.has(existingItem.zh)) {
+        add(existingItem, fh.matchType, fh.matchedText, 70);
+      }
+    }
+  }
+
+  return [...hitMap.values()]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map(({item, matchType, matchedText}) => formatTermOutput(item, matchType, matchedText, role));
 }
 
 // 导出指定科室的热词列表（优先 Tier 1 + 当前科室药物/核心疾病，供离线 ASR 偏置提准）

@@ -337,6 +337,29 @@ body {
 .copilotPaneTitle { font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
 .copilotSubList, .copilotTermList { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; }
 .copilotSubLine { background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; line-height: 1.45; }
+.copilotSubRow { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
+.copilotSubText { flex: 1; min-width: 0; word-break: break-word; }
+.copilotSubEditBtn { flex-shrink: 0; font-size: 11px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 5px; background: #f8fafc; color: #475569; cursor: pointer; }
+.copilotSubEditBtn:hover { border-color: var(--green); color: var(--green); background: #f0fdf4; }
+.copilotSubEditRow { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
+.copilotSubEditRow input { flex: 1; min-width: 0; padding: 4px 7px; border: 1px solid var(--green); border-radius: 5px; font-size: 12px; }
+.copilotSubEditRow button { flex-shrink: 0; font-size: 11.5px; padding: 4px 8px; }
+.copilotSubMissHint { margin-top: 4px; font-size: 11px; color: #64748b; }
+.copilotSubMissHint button { border: none; background: none; color: #2b6cb0; cursor: pointer; padding: 0; font-size: 11px; text-decoration: underline; }
+.copilotSearchBar { display: flex; gap: 6px; margin-bottom: 6px; }
+.copilotSearchBar input { flex: 1; min-width: 0; padding: 5px 8px; border: 1px solid #cbd8e2; border-radius: 6px; font-size: 12px; background: #fff; }
+.copilotSearchBar input:focus { outline: none; border-color: var(--green); }
+.copilotSearchBar button { flex-shrink: 0; padding: 4px 10px; font-size: 12px; }
+.copilotSearchResults { border: 1px solid #cce3ef; border-radius: 7px; background: #fff; max-height: 210px; overflow-y: auto; margin-bottom: 6px; display: flex; flex-direction: column; }
+.copilotSearchItem { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 9px; border: none; border-bottom: 1px solid #eef2f6; background: #fff; text-align: left; cursor: pointer; font-size: 12px; width: 100%; }
+.copilotSearchItem:last-child { border-bottom: none; }
+.copilotSearchItem:hover { background: #f0f9ff; }
+.copilotSearchItemMain { min-width: 0; flex: 1; }
+.copilotSearchItemZh { font-weight: 600; color: var(--text); }
+.copilotSearchItemEn { color: var(--green); margin-left: 6px; font-size: 11.5px; }
+.copilotSearchItemMeta { font-size: 10.5px; color: #64748b; margin-top: 2px; }
+.copilotSearchEmpty { padding: 8px 10px; font-size: 11.5px; color: #64748b; text-align: center; }
+.termBadge.enFix { background: #e6f4ea; color: #1e7e34; }
 .termCard { background: #fff; border: 1px solid var(--border); border-left: 3px solid var(--green); border-radius: 8px; padding: 8px 10px; line-height: 1.45; }
 .termCard .termHead { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; flex-wrap: wrap; }
 .termCard .termZh { font-weight: 700; font-size: 13.5px; color: var(--text); }

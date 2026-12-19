@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Agent Medical Interpreter · 医疗口译智能体演练台</title>
-<link rel="stylesheet" href="styles.css?v=20261119a">
+<link rel="stylesheet" href="styles.css?v=20261219a">
 </head>
 <body>
 <header class="topbar">
@@ -193,7 +193,7 @@
 
       <div class="copilotSection copilotListenSec">
         <div class="copilotSecHead">
-          <h4>2. 辅助听 · 实时中英术语弹词（含同音纠错）</h4>
+          <h4>2. 辅助听 · 实时中英术语弹词（含同音 / 拼写纠偏）</h4>
           <div class="copilotActions">
             <button id="copilotMicBtn" class="primary" type="button" title="本机离线语音实时监听（仅发往本机 sherpa-onnx，绝不上云）">🎤 开始离线监听</button>
             <button id="copilotClearBtn" class="ghost" type="button">清空字幕与术语</button>
@@ -201,17 +201,22 @@
         </div>
         <p id="copilotMicStatus" class="desc" style="margin:0 0 6px;">离线语音状态：待机（需先启动本机 <code>python scripts/local-asr.py</code>；也可直接在下方输入字幕测试）。</p>
         <div class="copilotInputBar">
-          <textarea id="copilotSubInput" rows="2" placeholder="输入或粘贴现场对话字幕（支持中/英及同音错字如“身较痛、雪尿、造影记”，回车或点识别立即弹术语）…"></textarea>
+          <textarea id="copilotSubInput" rows="2" placeholder="输入或粘贴现场对话字幕（支持中/英、同音错字如“身较痛、雪尿”或英文误拼如“hematurea / AOXCILIN”，自动转小写并纠偏弹词）…"></textarea>
           <button id="copilotScanBtn" class="primary" type="button">识别术语</button>
         </div>
         <div class="copilotGrid">
           <div class="copilotPane">
-            <div class="copilotPaneTitle">本地实时字幕（仅内存，不落盘）</div>
-            <div id="copilotSubList" class="copilotSubList"><p class="empty">等待现场字幕输入…（Phase 2 接入本机离线 sherpa-onnx 后将自动流式填入）</p></div>
+            <div class="copilotPaneTitle">本地实时字幕（仅内存，不落盘 · 识别有偏差可点 ✏️ 修正）</div>
+            <div id="copilotSubList" class="copilotSubList"><p class="empty">等待现场字幕输入…（点击「🎤 开始离线监听」或直接输入字幕；识别偏差时可点每句右侧「✏️ 修正」）</p></div>
           </div>
           <div class="copilotPane">
             <div class="copilotPaneTitle">命中医学术语卡（<span id="copilotRoleHint">译员视角：中英对照 + 专业/通俗解释</span>）</div>
-            <div id="copilotTermList" class="copilotTermList"><p class="empty">听到医学术语时将自动弹出中英对照与解释。</p></div>
+            <div class="copilotSearchBar">
+              <input id="copilotTermSearchInput" type="search" placeholder="🔎 手动查词 / 修正术语（中 / 英 / 错拼 / 拼音 / ICD-11）" autocomplete="off">
+              <button id="copilotTermSearchBtn" class="ghost" type="button">查词</button>
+            </div>
+            <div id="copilotTermSearchResults" class="copilotSearchResults" hidden></div>
+            <div id="copilotTermList" class="copilotTermList"><p class="empty">听到医学术语时将自动弹出中英对照与解释（已内置 19,850+ 离线双语医学词条）。</p></div>
           </div>
         </div>
         <div class="copilotVisualSec">
@@ -406,6 +411,6 @@
   </div>
 </div>
 
-<script src="app.js?v=20261214e"></script>
+<script src="app.js?v=20261219a"></script>
 </body>
 </html>

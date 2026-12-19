@@ -226,10 +226,45 @@ def decode_wav_bytes(data: bytes):
 
 # SenseVoice 输出可能带情感/语种元标签（如 <|zh|><|NEUTRAL|><|Speech|>），清洗为纯文本
 TAG_RE = re.compile(r"<\|[^|]+\|>")
+LATIN_LETTER_RE = re.compile(r"[A-Za-z]")
+LATIN_WORD_RE = re.compile(r"\b[A-Za-z][A-Za-z0-9'-]*\b")
+KEEP_ACRONYMS = {
+    "CT", "MRI", "MRA", "MRV", "ECG", "EKG", "EEG", "EMG", "CBC", "CMP", "BMP", "LFT", "RFT",
+    "ICU", "NICU", "ER", "ED", "BP", "HR", "RR", "SPO2", "HIV", "AIDS", "HPV", "HBV", "HCV",
+    "TB", "COPD", "GERD", "PCOS", "IBS", "IBD", "CKD", "AKI", "CHF", "AFIB", "DVT", "PE",
+    "UTI", "DNA", "RNA", "PCR", "ELISA", "AST", "ALT", "ALP", "BUN", "EGFR", "TSH", "FT3", "FT4",
+    "LDL", "HDL", "CRP", "ESR", "INR", "PT", "APTT", "PET", "SPECT", "US", "IV", "IM", "PO",
+    "NSAID", "NSAIDS", "PPI", "ACEI", "ARB", "SABA", "LABA", "DM", "T1DM", "T2DM", "OA", "RA",
+    "ESWL", "CPR", "WHO", "ICD", "BMI", "GI", "ENT", "OB", "GYN", "OTC", "PRN", "BID", "TID", "QD",
+    "MG", "ML", "MMHG", "MMOL",
+}
+
+
+def normalize_english_case(text: str) -> str:
+    """将 SenseVoice 默认全大写英文输出转为自然小写，同时保留 CT/MRI/ECG 等常用医学缩写"""
+    if not text:
+        return text
+    letters = LATIN_LETTER_RE.findall(text)
+    if len(letters) < 2:
+        return text
+    upper_cnt = sum(1 for ch in letters if "A" <= ch <= "Z")
+    if upper_cnt / len(letters) < 0.65:
+        return text
+
+    def _repl(m):
+        tok = m.group(0)
+        up = tok.upper()
+        if up in KEEP_ACRONYMS:
+            return up
+        if up == "HBA1C":
+            return "HbA1c"
+        return tok.lower()
+
+    return LATIN_WORD_RE.sub(_repl, text)
 
 
 def clean_text(raw: str) -> str:
-    return TAG_RE.sub("", raw or "").strip()
+    return normalize_english_case(TAG_RE.sub("", raw or "").strip())
 
 
 RECOGNIZER = None

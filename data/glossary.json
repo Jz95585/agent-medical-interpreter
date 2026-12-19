@@ -1,394 +1,1727 @@
 [
   {
-    "zh": "肾绞痛", "en": "renal colic", "aliases": ["腰绞痛", "结石绞痛"],
-    "dept": ["泌尿外科", "急诊科"],
+    "zh": "肾绞痛",
+    "en": "renal colic",
+    "aliases": [
+      "腰绞痛",
+      "结石绞痛"
+    ],
+    "dept": [
+      "泌尿外科",
+      "急诊科"
+    ],
     "proNote": "结石阻塞输尿管引起的阵发性剧烈腰腹部绞痛，常向下腹、腹股沟或大腿内侧放射。",
     "plainZh": "结石卡在尿管里引起的一阵一阵剧烈疼痛",
     "plainEn": "severe waves of pain caused by a stone blocking the urinary tract",
     "doctorTip": "询问痛感时可用：Does the pain come in severe waves and spread to your groin?"
   },
   {
-    "zh": "输尿管结石", "en": "ureteral stone", "aliases": ["尿管结石", "ureterolithiasis"],
-    "dept": ["泌尿外科", "急诊科"],
+    "zh": "输尿管结石",
+    "en": "ureteral stone",
+    "aliases": [
+      "尿管结石",
+      "ureterolithiasis"
+    ],
+    "dept": [
+      "泌尿外科",
+      "急诊科"
+    ],
     "proNote": "肾结石下移并嵌顿于输尿管内，可致梗阻、肾积水与剧痛。",
     "plainZh": "掉进输尿管里卡住的小石头",
     "plainEn": "a kidney stone stuck in the narrow tube between the kidney and bladder",
     "doctorTip": "解释位置时可用：The stone is stuck in the ureter, the thin tube connecting your kidney to your bladder."
   },
   {
-    "zh": "肾结石", "en": "kidney stone", "aliases": ["泌尿系结石", "renal calculus", "nephrolithiasis"],
-    "dept": ["泌尿外科", "肾内科"],
+    "zh": "肾结石",
+    "en": "kidney stone",
+    "aliases": [
+      "泌尿系结石",
+      "renal calculus",
+      "nephrolithiasis"
+    ],
+    "dept": [
+      "泌尿外科",
+      "肾内科"
+    ],
     "proNote": "尿液中矿物质结晶在肾脏内沉积形成的固体结石。",
     "plainZh": "肾脏里长出的矿物质小石头",
     "plainEn": "hard mineral deposits formed inside the kidney",
     "doctorTip": "解释病因时可用：Kidney stones form when minerals in your urine crystallize into hard deposits."
   },
   {
-    "zh": "肾积水", "en": "hydronephrosis", "aliases": ["肾脏积水"],
-    "dept": ["泌尿外科", "肾内科"],
+    "zh": "肾积水",
+    "en": "hydronephrosis",
+    "aliases": [
+      "肾脏积水"
+    ],
+    "dept": [
+      "泌尿外科",
+      "肾内科"
+    ],
     "proNote": "尿路梗阻导致尿液排出受阻、肾盂肾盏扩张。",
     "plainZh": "尿排不出去导致肾脏里憋了水、胀大",
     "plainEn": "swelling of the kidney due to urine backing up",
     "doctorTip": "向患者通俗解释：Hydronephrosis means urine is backing up and causing the kidney to swell."
   },
   {
-    "zh": "血尿", "en": "hematuria", "aliases": ["肉眼血尿", "镜下血尿", "尿血", "blood in urine"],
-    "dept": ["泌尿外科", "肾内科"],
+    "zh": "血尿",
+    "en": "hematuria",
+    "aliases": [
+      "肉眼血尿",
+      "镜下血尿",
+      "尿血",
+      "blood in urine"
+    ],
+    "dept": [
+      "泌尿外科",
+      "肾内科"
+    ],
     "proNote": "尿液中出现红细胞，分肉眼血尿（洗肉水/粉红色）与镜下血尿。",
     "plainZh": "小便里带血，发红或像洗肉水一样",
     "plainEn": "blood in your urine, making it look pink, red, or tea-colored",
     "doctorTip": "问诊可用：Have you noticed any blood in your urine, or urine that looks pink or reddish?"
   },
   {
-    "zh": "尿频尿急尿痛", "en": "urinary frequency, urgency, and dysuria", "aliases": ["尿路刺激征", "排尿困难", "dysuria"],
-    "dept": ["泌尿外科", "妇产科", "肾内科"],
+    "zh": "尿频尿急尿痛",
+    "en": "urinary frequency, urgency, and dysuria",
+    "aliases": [
+      "尿路刺激征",
+      "排尿困难",
+      "dysuria"
+    ],
+    "dept": [
+      "泌尿外科",
+      "妇产科",
+      "肾内科"
+    ],
     "proNote": "膀胱刺激症状，常见于下尿路感染或输尿管下段结石。",
     "plainZh": "老想上厕所、憋不住、小便时刺痛或灼热",
     "plainEn": "needing to pee often, feeling a sudden urge, and burning or pain when urinating",
     "doctorTip": "问诊可用：Do you feel a frequent urge to urinate, or any burning pain when you go?"
   },
   {
-    "zh": "尿常规", "en": "urinalysis", "aliases": ["尿检", "尿液检查", "urine test"],
-    "dept": ["泌尿外科", "肾内科", "全科", "急诊科"],
+    "zh": "尿常规",
+    "en": "urinalysis",
+    "aliases": [
+      "尿检",
+      "尿液检查",
+      "urine test"
+    ],
+    "dept": [
+      "泌尿外科",
+      "肾内科",
+      "全科",
+      "急诊科"
+    ],
     "proNote": "检测尿液中红细胞、白细胞、蛋白、尿糖等的基础实验室检查。",
     "plainZh": "留一点小便化验，看有没有血、发炎或感染",
     "plainEn": "a routine urine test to check for blood, infection, or other signs",
     "doctorTip": "安排检查可用：We need a urinalysis — a simple urine sample — to check for blood or infection."
   },
   {
-    "zh": "泌尿系超声", "en": "urinary tract ultrasound", "aliases": ["泌尿系统超声", "肾脏B超", "泌尿系B超", "renal ultrasound"],
-    "dept": ["泌尿外科", "肾内科"],
+    "zh": "泌尿系超声",
+    "en": "urinary tract ultrasound",
+    "aliases": [
+      "泌尿系统超声",
+      "肾脏B超",
+      "泌尿系B超",
+      "renal ultrasound"
+    ],
+    "dept": [
+      "泌尿外科",
+      "肾内科"
+    ],
     "proNote": "无创、无辐射影像检查，用于评估肾脏、输尿管、膀胱结石及肾积水。",
     "plainZh": "在肚子和腰部做无痛无辐射的B超",
     "plainEn": "a painless, radiation-free ultrasound scan of your kidneys and bladder",
     "doctorTip": "安抚解释：An ultrasound uses sound waves with no radiation to check for stones or swelling."
   },
   {
-    "zh": "平扫CT", "en": "non-contrast CT scan", "aliases": ["泌尿系平扫CT", "CT平扫", "non-contrast CT"],
-    "dept": ["泌尿外科", "呼吸内科", "神经内科", "急诊科"],
+    "zh": "平扫CT",
+    "en": "non-contrast CT scan",
+    "aliases": [
+      "泌尿系平扫CT",
+      "CT平扫",
+      "non-contrast CT"
+    ],
+    "dept": [
+      "泌尿外科",
+      "呼吸内科",
+      "神经内科",
+      "急诊科"
+    ],
     "proNote": "不注射造影剂的 CT 扫描，对输尿管结石灵敏度最高。",
     "plainZh": "不用打对比剂（造影剂）的 CT 扫描",
     "plainEn": "a CT scan done without injecting any contrast dye",
     "doctorTip": "解释区别：This is a non-contrast CT scan, meaning we do not need to inject any contrast dye."
   },
   {
-    "zh": "增强CT", "en": "contrast-enhanced CT scan", "aliases": ["CT增强", "造影CT", "contrast CT"],
-    "dept": ["放射科", "肿瘤科", "消化内科", "心血管内科"],
+    "zh": "增强CT",
+    "en": "contrast-enhanced CT scan",
+    "aliases": [
+      "CT增强",
+      "造影CT",
+      "contrast CT"
+    ],
+    "dept": [
+      "放射科",
+      "肿瘤科",
+      "消化内科",
+      "心血管内科"
+    ],
     "proNote": "经静脉注射含碘造影剂后行 CT 扫描，需提前排查碘过敏与肾功能。",
     "plainZh": "需要往血管里打一种显影药水再拍的 CT",
     "plainEn": "a CT scan using an IV contrast dye to highlight blood vessels and organs",
     "doctorTip": "安全核查：Before a contrast CT, we need to check your kidney function and any dye allergies."
   },
   {
-    "zh": "造影剂", "en": "contrast agent", "aliases": ["对比剂", "显影剂", "contrast dye"],
-    "dept": ["放射科", "心血管内科", "泌尿外科"],
+    "zh": "造影剂",
+    "en": "contrast agent",
+    "aliases": [
+      "对比剂",
+      "显影剂",
+      "contrast dye"
+    ],
+    "dept": [
+      "放射科",
+      "心血管内科",
+      "泌尿外科"
+    ],
     "proNote": "用于增强影像对比度的药物（如含碘造影剂、钆对比剂），需警惕过敏及肾损伤。",
     "plainZh": "拍片时打进血管让器官看得更清楚的药水",
     "plainEn": "special dye given into a vein to make organs show up clearly on scans",
     "doctorTip": "询问过敏：Have you ever had an allergic reaction to contrast dye before?"
   },
   {
-    "zh": "磁共振", "en": "MRI scan", "aliases": ["核磁共振", "核磁", "MRI", "magnetic resonance imaging"],
-    "dept": ["神经内科", "骨科", "放射科"],
+    "zh": "磁共振",
+    "en": "MRI scan",
+    "aliases": [
+      "核磁共振",
+      "核磁",
+      "MRI",
+      "magnetic resonance imaging"
+    ],
+    "dept": [
+      "神经内科",
+      "骨科",
+      "放射科"
+    ],
     "proNote": "利用强磁场成像、无电离辐射；严禁携带金属物品，体内金属植入物须提前评估。",
     "plainZh": "利用磁场拍片子的检查，没有辐射，但身上不能带任何金属",
     "plainEn": "a radiation-free scan using strong magnets; no metal objects are allowed",
     "doctorTip": "安全必问：Do you have any metal implants, a pacemaker, or claustrophobia before the MRI?"
   },
   {
-    "zh": "幽闭恐惧症", "en": "claustrophobia", "aliases": ["密闭空间恐惧", "怕封闭空间"],
-    "dept": ["放射科", "神经内科", "精神心理科"],
+    "zh": "幽闭恐惧症",
+    "en": "claustrophobia",
+    "aliases": [
+      "密闭空间恐惧",
+      "怕封闭空间"
+    ],
+    "dept": [
+      "放射科",
+      "神经内科",
+      "精神心理科"
+    ],
     "proNote": "对狭小封闭空间产生强烈焦虑或惊恐反应，常见于 MRI 检查前顾虑。",
     "plainZh": "在狭小封闭的空间里会极度紧张、喘不过气",
     "plainEn": "strong fear or anxiety in tight, enclosed spaces",
     "doctorTip": "沟通安抚：If you experience claustrophobia, please let the radiology team know beforehand."
   },
   {
-    "zh": "非甾体抗炎药", "en": "NSAID", "aliases": ["非甾体消炎药", "消炎止痛药", "nonsteroidal anti-inflammatory drug"],
-    "dept": ["泌尿外科", "骨科", "急诊科", "风湿免疫科"],
+    "zh": "非甾体抗炎药",
+    "en": "NSAID",
+    "aliases": [
+      "非甾体消炎药",
+      "消炎止痛药",
+      "nonsteroidal anti-inflammatory drug"
+    ],
+    "dept": [
+      "泌尿外科",
+      "骨科",
+      "急诊科",
+      "风湿免疫科"
+    ],
     "proNote": "如布洛芬、双氯芬酸、酮咯酸等，具镇痛抗炎作用，注意胃肠道与肾功能禁忌。",
     "plainZh": "常用的止痛消炎药（不是抗生素）",
     "plainEn": "anti-inflammatory pain relievers like ibuprofen or diclofenac (not antibiotics)",
     "doctorTip": "用药提醒：NSAIDs help relieve pain and inflammation, and should be taken with food if oral."
   },
   {
-    "zh": "双氯芬酸钠", "en": "diclofenac sodium", "aliases": ["双氯芬酸", "双氯芬酸钠栓", "diclofenac"],
-    "dept": ["泌尿外科", "骨科", "急诊科"],
+    "zh": "双氯芬酸钠",
+    "en": "diclofenac sodium",
+    "aliases": [
+      "双氯芬酸",
+      "双氯芬酸钠栓",
+      "diclofenac"
+    ],
+    "dept": [
+      "泌尿外科",
+      "骨科",
+      "急诊科"
+    ],
     "proNote": "强效非甾体抗炎镇痛药，栓剂塞肛常用于急性肾绞痛快速止痛。",
     "plainZh": "一种效果较强的止痛药，急性肾绞痛常用肛门栓剂",
     "plainEn": "a strong anti-inflammatory painkiller, often given as a rectal suppository for kidney stone pain",
     "doctorTip": "给药说明：Diclofenac sodium suppository works quickly to ease severe renal colic pain."
   },
   {
-    "zh": "酮咯酸", "en": "ketorolac", "aliases": ["酮咯酸氨丁三醇"],
-    "dept": ["急诊科", "泌尿外科"],
+    "zh": "酮咯酸",
+    "en": "ketorolac",
+    "aliases": [
+      "酮咯酸氨丁三醇"
+    ],
+    "dept": [
+      "急诊科",
+      "泌尿外科"
+    ],
     "proNote": "短期用于中重度急性疼痛的非甾体镇痛药，常肌肉或静脉注射。",
     "plainZh": "急诊常用的一种强效止痛针",
     "plainEn": "a strong short-term painkiller injection used for severe acute pain",
     "doctorTip": "说明用法：We can give ketorolac by injection for short-term relief of severe pain."
   },
   {
-    "zh": "利尿剂", "en": "diuretic", "aliases": ["排水药", "water pill"],
-    "dept": ["心血管内科", "肾内科", "泌尿外科"],
+    "zh": "利尿剂",
+    "en": "diuretic",
+    "aliases": [
+      "排水药",
+      "water pill"
+    ],
+    "dept": [
+      "心血管内科",
+      "肾内科",
+      "泌尿外科"
+    ],
     "proNote": "促进排尿与钠排泄的降压/消肿药物，部分种类可影响电解质与尿钙。",
     "plainZh": "帮助排尿、降血压的“排水药”",
     "plainEn": "a water pill that helps your body get rid of extra fluid and lowers blood pressure",
     "doctorTip": "核对用药：Are you taking any diuretics, sometimes called water pills, for your blood pressure?"
   },
   {
-    "zh": "降压药", "en": "antihypertensive medication", "aliases": ["血压药", "blood pressure medication"],
-    "dept": ["心血管内科", "全科", "肾内科"],
+    "zh": "降压药",
+    "en": "antihypertensive medication",
+    "aliases": [
+      "血压药",
+      "blood pressure medication"
+    ],
+    "dept": [
+      "心血管内科",
+      "全科",
+      "肾内科"
+    ],
     "proNote": "控制血压的处方药，不可自行停药或改剂量；部分钙通道阻滞剂与西柚汁有相互作用。",
     "plainZh": "控制血压的药，必须按时吃，不能自己随便停",
     "plainEn": "blood pressure medicine that must be taken regularly and never stopped on your own",
     "doctorTip": "安全叮嘱：Please keep taking your blood pressure medication on schedule and do not stop it on your own."
   },
   {
-    "zh": "他汀类药物", "en": "statin", "aliases": ["他汀", "降脂药", "statins"],
-    "dept": ["心血管内科", "内分泌科"],
+    "zh": "他汀类药物",
+    "en": "statin",
+    "aliases": [
+      "他汀",
+      "降脂药",
+      "statins"
+    ],
+    "dept": [
+      "心血管内科",
+      "内分泌科"
+    ],
     "proNote": "降低低密度脂蛋白胆固醇的常用药，与西柚汁同服可能增加肌病等不良反应风险。",
     "plainZh": "降血脂、保护血管的药，吃这类药尽量别喝西柚汁",
     "plainEn": "cholesterol-lowering medicine; avoid grapefruit juice as it can interact with some statins",
     "doctorTip": "药物相互作用：Grapefruit juice can interfere with how your body processes certain statins."
   },
   {
-    "zh": "抗凝药", "en": "anticoagulant", "aliases": ["抗凝剂", "华法林", "blood thinner", "warfarin"],
-    "dept": ["心血管内科", "神经内科", "血液科"],
+    "zh": "抗凝药",
+    "en": "anticoagulant",
+    "aliases": [
+      "抗凝剂",
+      "华法林",
+      "blood thinner",
+      "warfarin"
+    ],
+    "dept": [
+      "心血管内科",
+      "神经内科",
+      "血液科"
+    ],
     "proNote": "防止血栓形成的药物，有出血风险，有创操作或手术前须评估是否需桥接或调整。",
     "plainZh": "预防血栓的“稀释血液”药物，注意观察有没有出血或淤青",
     "plainEn": "blood-thinning medicine that prevents clots; watch for unusual bruising or bleeding",
     "doctorTip": "术前必问：Are you taking any blood thinners or anticoagulants?"
   },
   {
-    "zh": "心电图", "en": "electrocardiogram (ECG / EKG)", "aliases": ["ECG", "EKG", "心电图检查"],
-    "dept": ["心血管内科", "急诊科"],
+    "zh": "心电图",
+    "en": "electrocardiogram (ECG / EKG)",
+    "aliases": [
+      "ECG",
+      "EKG",
+      "心电图检查"
+    ],
+    "dept": [
+      "心血管内科",
+      "急诊科"
+    ],
     "proNote": "记录心脏电活动的无创快速检查，排查心律失常与急性心肌缺血。",
     "plainZh": "在胸口和手脚贴电极片查心跳节律的无痛检查",
     "plainEn": "a quick, painless test that records the electrical activity of your heart",
     "doctorTip": "安排检查：We'll do a quick ECG to check your heart rhythm and rule out any heart issues."
   },
   {
-    "zh": "急性心肌梗死", "en": "acute myocardial infarction", "aliases": ["急性心梗", "心梗", "heart attack"],
-    "dept": ["心血管内科", "急诊科"],
+    "zh": "急性心肌梗死",
+    "en": "acute myocardial infarction",
+    "aliases": [
+      "急性心梗",
+      "心梗",
+      "heart attack"
+    ],
+    "dept": [
+      "心血管内科",
+      "急诊科"
+    ],
     "proNote": "冠状动脉急性闭塞致心肌缺血坏死，典型表现为压榨性胸痛伴出汗、放射至左臂或下颌，属急诊危重症。",
     "plainZh": "心脏血管突然堵死引起的心脏病突发，必须立刻急救",
     "plainEn": "a heart attack caused by a sudden blockage of blood flow to the heart muscle",
     "doctorTip": "急诊警示：Crushing chest pain with sweating or shortness of breath requires immediate emergency care."
   },
   {
-    "zh": "高血压", "en": "hypertension", "aliases": ["血压高", "high blood pressure"],
-    "dept": ["心血管内科", "全科", "肾内科"],
+    "zh": "高血压",
+    "en": "hypertension",
+    "aliases": [
+      "血压高",
+      "high blood pressure"
+    ],
+    "dept": [
+      "心血管内科",
+      "全科",
+      "肾内科"
+    ],
     "proNote": "体循环动脉血压持续升高，是心脑血管与肾脏损害的重要危险因素。",
     "plainZh": "血压长期偏高",
     "plainEn": "high blood pressure",
     "doctorTip": "病史询问：How long have you had high blood pressure, and how is it controlled?"
   },
   {
-    "zh": "糖尿病", "en": "diabetes mellitus", "aliases": ["2型糖尿病", "1型糖尿病", "高血糖", "diabetes"],
-    "dept": ["内分泌科", "全科"],
+    "zh": "糖尿病",
+    "en": "diabetes mellitus",
+    "aliases": [
+      "2型糖尿病",
+      "1型糖尿病",
+      "高血糖",
+      "diabetes"
+    ],
+    "dept": [
+      "内分泌科",
+      "全科"
+    ],
     "proNote": "以慢性高血糖为特征的代谢性疾病，需关注血糖监测、胰岛素/口服降糖药及低血糖风险。",
     "plainZh": "血糖长期偏高，需要饮食和药物控制",
     "plainEn": "a chronic condition where blood sugar stays too high",
     "doctorTip": "问诊可用：Do you have diabetes, and what medications or insulin do you use?"
   },
   {
-    "zh": "胰岛素", "en": "insulin", "aliases": ["打胰岛素"],
-    "dept": ["内分泌科", "急诊科"],
+    "zh": "胰岛素",
+    "en": "insulin",
+    "aliases": [
+      "打胰岛素"
+    ],
+    "dept": [
+      "内分泌科",
+      "急诊科"
+    ],
     "proNote": "调节血糖的激素制剂，禁食或斋月期间需由医生评估调整剂量以防低血糖。",
     "plainZh": "帮身体降血糖的针剂，空腹或禁食前要找医生调方案",
     "plainEn": "hormone injections that lower blood sugar; doses must be reviewed before fasting",
     "doctorTip": "斋月/空腹提醒：If you plan to fast, we must adjust your insulin plan safely to prevent low blood sugar."
   },
   {
-    "zh": "慢阻肺", "en": "COPD (chronic obstructive pulmonary disease)", "aliases": ["慢性阻塞性肺疾病", "COPD"],
-    "dept": ["呼吸内科", "呼吸和危重症医学科"],
+    "zh": "慢阻肺",
+    "en": "COPD (chronic obstructive pulmonary disease)",
+    "aliases": [
+      "慢性阻塞性肺疾病",
+      "COPD"
+    ],
+    "dept": [
+      "呼吸内科",
+      "呼吸和危重症医学科"
+    ],
     "proNote": "以持续气流受限为特征的慢性气道疾病，常表现为慢性咳嗽、咳痰和活动后气促。",
     "plainZh": "长期气道变窄、呼吸费力的慢性肺病",
     "plainEn": "a long-term lung disease that narrows the airways and makes breathing harder",
     "doctorTip": "问诊可用：Have you noticed worsening shortness of breath or more phlegm than usual?"
   },
   {
-    "zh": "支气管哮喘", "en": "bronchial asthma", "aliases": ["哮喘", "asthma"],
-    "dept": ["呼吸内科", "呼吸和危重症医学科", "急诊科"],
+    "zh": "支气管哮喘",
+    "en": "bronchial asthma",
+    "aliases": [
+      "哮喘",
+      "asthma"
+    ],
+    "dept": [
+      "呼吸内科",
+      "呼吸和危重症医学科",
+      "急诊科"
+    ],
     "proNote": "慢性气道炎症性疾病，表现为反复发作的喘息、气急、胸闷或咳嗽。",
     "plainZh": "气道敏感发炎引起的反复喘息、胸闷",
     "plainEn": "a condition where airways become inflamed and narrow, causing wheezing and shortness of breath",
     "doctorTip": "问诊可用：How often do you need to use your rescue inhaler?"
   },
   {
-    "zh": "吸入剂", "en": "inhaler", "aliases": ["气雾剂", "喷雾器", "沙丁胺醇", "albuterol"],
-    "dept": ["呼吸内科", "呼吸和危重症医学科"],
+    "zh": "吸入剂",
+    "en": "inhaler",
+    "aliases": [
+      "气雾剂",
+      "喷雾器",
+      "沙丁胺醇",
+      "albuterol"
+    ],
+    "dept": [
+      "呼吸内科",
+      "呼吸和危重症医学科"
+    ],
     "proNote": "经口吸入直达气道的给药装置，分急救缓解剂与长期控制剂，需核对吸入手法。",
     "plainZh": "对着嘴吸进去治喘息的喷雾药",
     "plainEn": "a handheld device that delivers breathing medicine directly to your lungs",
     "doctorTip": "核对用药：Please show me how you use your inhaler, and let me know if it's a rescue or daily inhaler."
   },
   {
-    "zh": "抗生素", "en": "antibiotic", "aliases": ["消炎药", "抗菌药", "antibiotics"],
-    "dept": ["感染科", "呼吸内科", "泌尿外科", "全科"],
+    "zh": "抗生素",
+    "en": "antibiotic",
+    "aliases": [
+      "消炎药",
+      "抗菌药",
+      "antibiotics"
+    ],
+    "dept": [
+      "感染科",
+      "呼吸内科",
+      "泌尿外科",
+      "全科"
+    ],
     "proNote": "仅对细菌感染有效，对病毒性感冒无效；需遵医嘱足疗程服用并核查青霉素/头孢过敏史。",
     "plainZh": "专门杀细菌的药，对病毒感冒没用，吃之前要确认有没有过敏",
     "plainEn": "medicine that treats bacterial infections, not viral colds; always finish the prescribed course",
     "doctorTip": "科普解释：Antibiotics only treat bacterial infections, not viruses, so taking them unnecessarily won't help."
   },
   {
-    "zh": "慢性胃炎", "en": "chronic gastritis", "aliases": ["胃炎", "gastritis"],
-    "dept": ["消化内科"],
+    "zh": "慢性胃炎",
+    "en": "chronic gastritis",
+    "aliases": [
+      "胃炎",
+      "gastritis"
+    ],
+    "dept": [
+      "消化内科"
+    ],
     "proNote": "胃黏膜慢性炎症，常表现为上腹隐痛、饱胀、反酸、嗳气，常与幽门螺杆菌相关。",
     "plainZh": "胃黏膜长期发炎，容易胃胀、隐隐作痛或反酸",
     "plainEn": "long-term inflammation of the stomach lining causing upper belly discomfort or acid reflux",
     "doctorTip": "问诊可用：Is the upper stomach pain worse before or after meals?"
   },
   {
-    "zh": "胃镜", "en": "gastroscopy (upper endoscopy)", "aliases": ["上消化道内镜", "endoscopy"],
-    "dept": ["消化内科"],
+    "zh": "胃镜",
+    "en": "gastroscopy (upper endoscopy)",
+    "aliases": [
+      "上消化道内镜",
+      "endoscopy"
+    ],
+    "dept": [
+      "消化内科"
+    ],
     "proNote": "经口置入内镜直视食管、胃及十二指肠黏膜，检查前通常需严格空腹。",
     "plainZh": "从嘴里伸进一根细软管看胃里情况的检查，做之前要空腹",
     "plainEn": "a thin flexible camera passed through the mouth to examine the stomach; requires fasting beforehand",
     "doctorTip": "准备说明：You will need to fast before the gastroscopy; the endoscopy team will give exact timing."
   },
   {
-    "zh": "体外冲击波碎石", "en": "ESWL (extracorporeal shock wave lithotripsy)", "aliases": ["体外碎石", "碎石", "lithotripsy"],
-    "dept": ["泌尿外科"],
+    "zh": "体外冲击波碎石",
+    "en": "ESWL (extracorporeal shock wave lithotripsy)",
+    "aliases": [
+      "体外碎石",
+      "碎石",
+      "lithotripsy"
+    ],
+    "dept": [
+      "泌尿外科"
+    ],
     "proNote": "利用体外聚焦冲击波将结石击碎以便随尿排出，非侵入性但妊娠期禁用。",
     "plainZh": "不用开刀，从体外用声波把石头震碎再随尿排出来",
     "plainEn": "a non-surgical treatment using sound waves from outside the body to break stones into tiny pieces",
     "doctorTip": "治疗解释：Shock wave lithotripsy breaks the stone from outside the body so it can pass naturally."
   },
   {
-    "zh": "知情同意", "en": "informed consent", "aliases": ["同意书", "签字同意"],
-    "dept": ["全科", "外科", "妇产科", "急诊科"],
+    "zh": "知情同意",
+    "en": "informed consent",
+    "aliases": [
+      "同意书",
+      "签字同意"
+    ],
+    "dept": [
+      "全科",
+      "外科",
+      "妇产科",
+      "急诊科"
+    ],
     "proNote": "在充分告知诊断、治疗方案、获益、风险与替代选择后，由患者自主决定并签署同意。",
     "plainZh": "医生把好处、风险和其他选择都讲清楚后，由您自己决定并签字",
     "plainEn": "agreeing to a procedure after clearly understanding its benefits, risks, and alternatives",
     "doctorTip": "沟通确认：Before you sign the consent form, please let me know if any risks or options are unclear."
   },
   {
-    "zh": "静脉曲张", "en": "varicose veins", "aliases": ["下肢静脉曲张"],
-    "dept": ["血管外科", "普外科"],
+    "zh": "静脉曲张",
+    "en": "varicose veins",
+    "aliases": [
+      "下肢静脉曲张"
+    ],
+    "dept": [
+      "血管外科",
+      "普外科"
+    ],
     "proNote": "浅表静脉瓣膜功能不全致静脉迂曲扩张，常见于下肢，可伴酸胀、水肿或皮肤色素沉着。",
     "plainZh": "腿上血管弯弯曲曲鼓起来，站久了发酸发胀",
     "plainEn": "enlarged, twisted veins, usually in the legs, that can ache or swell after standing",
     "doctorTip": "生活建议：Compression stockings and elevating your legs can help relieve swelling from varicose veins."
   },
   {
-    "zh": "多囊卵巢综合征", "en": "PCOS (polycystic ovary syndrome)", "aliases": ["多囊卵巢", "PCOS"],
-    "dept": ["妇产科", "内分泌科"],
+    "zh": "多囊卵巢综合征",
+    "en": "PCOS (polycystic ovary syndrome)",
+    "aliases": [
+      "多囊卵巢",
+      "PCOS"
+    ],
+    "dept": [
+      "妇产科",
+      "内分泌科"
+    ],
     "proNote": "育龄女性常见内分泌代谢疾病，表现为月经稀发、高雄激素表现及卵巢多囊样改变。",
     "plainZh": "育龄女性常见的一种内分泌失调，容易月经不规律或影响排卵",
     "plainEn": "a common hormonal condition in women that can cause irregular periods and metabolic changes",
     "doctorTip": "问诊可用：How regular have your periods been over the past year?"
   },
   {
-    "zh": "过敏史", "en": "allergy history", "aliases": ["药物过敏", "食物过敏", "drug allergy"],
-    "dept": ["全科", "急诊科", "皮肤科"],
+    "zh": "过敏史",
+    "en": "allergy history",
+    "aliases": [
+      "药物过敏",
+      "食物过敏",
+      "drug allergy"
+    ],
+    "dept": [
+      "全科",
+      "急诊科",
+      "皮肤科"
+    ],
     "proNote": "既往对药物、食物或造影剂的不良免疫反应，需与普通胃肠不耐受相区分。",
     "plainZh": "以前有没有吃某种药或食物起疹子、喘不上气的情况",
     "plainEn": "any past allergic reactions such as rashes, swelling, or trouble breathing from medicines or foods",
     "doctorTip": "必问安全项：Do you have any allergies to medications, foods, or contrast dyes, and what happened?"
   },
   {
-    "zh": "无麸质饮食", "en": "gluten-free diet", "aliases": ["麸质不耐受", "乳糜泻", "celiac disease"],
-    "dept": ["消化内科", "营养科"],
+    "zh": "无麸质饮食",
+    "en": "gluten-free diet",
+    "aliases": [
+      "麸质不耐受",
+      "乳糜泻",
+      "celiac disease"
+    ],
+    "dept": [
+      "消化内科",
+      "营养科"
+    ],
     "proNote": "回避小麦、大麦、黑麦等含麸质食物，部分药物辅料亦需核查是否含麸质。",
     "plainZh": "不能吃含面筋/麦类成分的食物，有些药片辅料也要留意",
     "plainEn": "avoiding wheat and gluten-containing foods; some pill fillers may also need checking",
     "doctorTip": "用药核对：We can check with the pharmacy to make sure your medication contains no gluten fillers."
   },
   {
-    "zh": "阿莫西林", "en": "amoxicillin", "aliases": ["羟氨苄青霉素", "阿莫西林胶囊"],
-    "dept": ["药剂科", "呼吸内科", "全科", "急诊科"], "category": "drug",
+    "zh": "阿莫西林",
+    "en": "amoxicillin",
+    "aliases": [
+      "羟氨苄青霉素",
+      "阿莫西林胶囊"
+    ],
+    "dept": [
+      "药剂科",
+      "呼吸内科",
+      "全科",
+      "急诊科"
+    ],
+    "category": "drug",
     "proNote": "广谱半合成青霉素类β-内酰胺抗生素，用药前必须核查青霉素过敏史。",
     "plainZh": "常见的青霉素类消炎药，用之前一定要确认对青霉素不过敏",
     "plainEn": "a common penicillin-type antibiotic; always check for penicillin allergy first",
     "doctorTip": "用药核查：Have you ever had an allergic reaction to penicillin or amoxicillin?"
   },
   {
-    "zh": "阿司匹林", "en": "aspirin", "aliases": ["乙酰水杨酸", "acetylsalicylic acid"],
-    "dept": ["心血管内科", "神经内科", "药剂科"], "category": "drug",
+    "zh": "阿司匹林",
+    "en": "aspirin",
+    "aliases": [
+      "乙酰水杨酸",
+      "acetylsalicylic acid"
+    ],
+    "dept": [
+      "心血管内科",
+      "神经内科",
+      "药剂科"
+    ],
+    "category": "drug",
     "proNote": "水杨酸类抗血小板/解热镇痛药，低剂量常用于心脑血管疾病二级预防，需注意消化道出血风险。",
     "plainZh": "常用的抗血小板或止痛药，长期小剂量吃可防血栓，但要注意胃部不适或出血",
     "plainEn": "a blood-thinning and pain-relief medicine often taken in low doses to prevent clots; watch for stomach bleeding",
     "doctorTip": "问诊可用：Are you taking daily low-dose aspirin, and have you noticed any stomach pain or dark stools?"
   },
   {
-    "zh": "对乙酰氨基酚", "en": "acetaminophen (paracetamol)", "aliases": ["扑热息痛", "泰诺林", "acetaminophen", "paracetamol"],
-    "dept": ["全科", "急诊科", "儿科", "药剂科"], "category": "drug",
+    "zh": "对乙酰氨基酚",
+    "en": "acetaminophen (paracetamol)",
+    "aliases": [
+      "扑热息痛",
+      "泰诺林",
+      "acetaminophen",
+      "paracetamol"
+    ],
+    "dept": [
+      "全科",
+      "急诊科",
+      "儿科",
+      "药剂科"
+    ],
+    "category": "drug",
     "proNote": "解热镇痛药，日剂量不可超限，注意避免与复方感冒药叠加导致肝损伤。",
     "plainZh": "常见退烧止痛药（如泰诺林），不要和其他复方感冒药叠着吃以免伤肝",
     "plainEn": "a common fever and pain reducer; avoid doubling up with combination cold medicines to protect the liver",
     "doctorTip": "安全提醒：Check other cold medicines so you do not accidentally take too much acetaminophen."
   },
   {
-    "zh": "阿托伐他汀", "en": "atorvastatin", "aliases": ["立普妥", "阿托伐他汀钙"],
-    "dept": ["心血管内科", "内分泌科", "药剂科"], "category": "drug",
+    "zh": "阿托伐他汀",
+    "en": "atorvastatin",
+    "aliases": [
+      "立普妥",
+      "阿托伐他汀钙"
+    ],
+    "dept": [
+      "心血管内科",
+      "内分泌科",
+      "药剂科"
+    ],
+    "category": "drug",
     "proNote": "HMG-CoA 还原酶抑制剂（他汀类调脂药），降低 LDL-C，需随访肝酶与肌痛症状。",
     "plainZh": "他汀类降血脂药，如出现不明原因肌肉酸痛或乏力要及时复诊",
     "plainEn": "a statin medicine that lowers cholesterol; let your doctor know if you develop unexplained muscle aches",
     "doctorTip": "随访可用：Have you had any new muscle pain or weakness since starting atorvastatin?"
   },
   {
-    "zh": "氯吡格雷", "en": "clopidogrel", "aliases": ["波立维", "硫酸氢氯吡格雷"],
-    "dept": ["心血管内科", "神经内科", "药剂科"], "category": "drug",
+    "zh": "氯吡格雷",
+    "en": "clopidogrel",
+    "aliases": [
+      "波立维",
+      "硫酸氢氯吡格雷"
+    ],
+    "dept": [
+      "心血管内科",
+      "神经内科",
+      "药剂科"
+    ],
+    "category": "drug",
     "proNote": "P2Y12 受体拮抗剂（抗血小板药），用于支架术后及缺血性卒中预防，不可擅自停药。",
     "plainZh": "防血栓的抗血小板药，支架术后一般不能随便自行停药，注意牙龈或皮肤有无异常出血",
     "plainEn": "an antiplatelet medicine that prevents blood clots; do not stop it without checking with your doctor",
     "doctorTip": "用药提醒：Please do not stop clopidogrel on your own, and tell us if you notice unusual bruising or bleeding."
   },
   {
-    "zh": "左氧氟沙星", "en": "levofloxacin", "aliases": ["可乐必妥"],
-    "dept": ["呼吸内科", "泌尿外科", "感染科", "药剂科"], "category": "drug",
+    "zh": "左氧氟沙星",
+    "en": "levofloxacin",
+    "aliases": [
+      "可乐必妥"
+    ],
+    "dept": [
+      "呼吸内科",
+      "泌尿外科",
+      "感染科",
+      "药剂科"
+    ],
+    "category": "drug",
     "proNote": "氟喹诺酮类广谱抗菌药，儿童/孕妇一般禁用，注意跟腱炎及光敏反应风险。",
     "plainZh": "沙星类抗生素，孕妇和未成年人通常不宜使用，服药期间注意有无肌腱疼痛",
     "plainEn": "a fluoroquinolone antibiotic; usually avoided in pregnancy and children, watch for tendon pain",
     "doctorTip": "安全提示：Stop and contact us if you feel any pain or swelling in your Achilles tendon while taking levofloxacin."
   },
   {
-    "zh": "超声心动图", "en": "echocardiogram", "aliases": ["心脏彩超", "心超", "echo", "TTE"],
-    "dept": ["心血管内科", "影像科"], "category": "exam",
+    "zh": "超声心动图",
+    "en": "echocardiogram",
+    "aliases": [
+      "心脏彩超",
+      "心超",
+      "echo",
+      "TTE"
+    ],
+    "dept": [
+      "心血管内科",
+      "影像科"
+    ],
+    "category": "exam",
     "proNote": "利用超声波无创评估心腔结构、瓣膜形态与射血分数等心功能指标。",
     "plainZh": "心脏彩超，无痛无辐射，用来看心脏结构和跳动泵血功能",
     "plainEn": "a painless ultrasound scan of the heart that checks heart chambers, valves, and pumping function",
     "doctorTip": "检查解释：An echocardiogram is a painless ultrasound to see how well your heart valves and muscles are working."
   },
   {
-    "zh": "血常规", "en": "complete blood count (CBC)", "aliases": ["全血细胞计数", "CBC"],
-    "dept": ["全科", "急诊科", "血液科", "内科"], "category": "exam",
+    "zh": "血常规",
+    "en": "complete blood count (CBC)",
+    "aliases": [
+      "全血细胞计数",
+      "CBC"
+    ],
+    "dept": [
+      "全科",
+      "急诊科",
+      "血液科",
+      "内科"
+    ],
+    "category": "exam",
     "proNote": "基础血液检查，评估白细胞、红细胞、血红蛋白及血小板计数，辅助判断感染与贫血。",
     "plainZh": "最基础的抽血化验，主要看有没有发炎感染、贫血或血小板异常",
     "plainEn": "a routine blood test checking red cells, white cells, and platelets for infection or anemia",
     "doctorTip": "检查说明：We will start with a complete blood count to check for signs of infection or anemia."
   },
   {
-    "zh": "尿常规", "en": "urinalysis", "aliases": ["尿液常规检查", "UA"],
-    "dept": ["泌尿外科", "肾内科", "全科"], "category": "exam",
-    "proNote": "尿液理学、化学及沉渣检查，筛查血尿、蛋白尿、白细胞及尿糖异常。",
-    "plainZh": "化验小便，看里面有没有红细胞、白细胞、蛋白或感染迹象",
-    "plainEn": "a simple urine test to check for blood, protein, or signs of infection",
-    "doctorTip": "采样指导：Please provide a midstream urine sample for the urinalysis."
-  },
-  {
-    "zh": "肝功能", "en": "liver function test (LFT)", "aliases": ["肝功检查", "LFT", "转氨酶"],
-    "dept": ["消化内科", "感染科", "全科"], "category": "exam",
+    "zh": "肝功能",
+    "en": "liver function test (LFT)",
+    "aliases": [
+      "肝功检查",
+      "LFT",
+      "转氨酶"
+    ],
+    "dept": [
+      "消化内科",
+      "感染科",
+      "全科"
+    ],
+    "category": "exam",
     "proNote": "通过检测 ALT、AST、胆红素、白蛋白等指标评估肝细胞损伤与合成代谢功能。",
     "plainZh": "抽血看肝脏指标（如转氨酶、胆红素）是否正常",
     "plainEn": "a blood test checking liver enzymes and bilirubin to see how well the liver is working",
     "doctorTip": "检查说明：We will check your liver function tests before adjusting your medication."
   },
   {
-    "zh": "肾功能", "en": "renal function test (RFT)", "aliases": ["肾功检查", "肌酐", "eGFR", "kidney function test"],
-    "dept": ["肾内科", "泌尿外科", "全科"], "category": "exam",
+    "zh": "肾功能",
+    "en": "renal function test (RFT)",
+    "aliases": [
+      "肾功检查",
+      "肌酐",
+      "eGFR",
+      "kidney function test"
+    ],
+    "dept": [
+      "肾内科",
+      "泌尿外科",
+      "全科"
+    ],
+    "category": "exam",
     "proNote": "主要检测血肌酐、尿素氮及估算肾小球滤过率（eGFR），用于评估肾脏排泄功能及造影/用药安全。",
     "plainZh": "抽血看肾脏排毒功能（如肌酐指标），也是决定能不能打增强造影剂的重要依据",
     "plainEn": "a blood test checking creatinine and kidney filtration before certain medicines or contrast scans",
     "doctorTip": "检查说明：We need to check your kidney function first to make sure contrast dye and medications are safe."
   },
   {
-    "zh": "肺栓塞", "en": "pulmonary embolism (PE)", "aliases": ["肺动脉栓塞", "PE"],
-    "dept": ["呼吸内科", "心血管内科", "急诊科"], "category": "disease",
+    "zh": "肺栓塞",
+    "en": "pulmonary embolism (PE)",
+    "aliases": [
+      "肺动脉栓塞",
+      "PE"
+    ],
+    "dept": [
+      "呼吸内科",
+      "心血管内科",
+      "急诊科"
+    ],
+    "category": "disease",
     "proNote": "血栓或其他栓子阻塞肺动脉系统引起的危急重症，常表现为突发呼吸困难、胸痛或咯血。",
     "plainZh": "血块堵住了肺里的血管，容易突然喘不上气或胸痛，需要急诊尽快排查处理",
     "plainEn": "a serious blood clot blocking an artery in the lung, often causing sudden shortness of breath or chest pain",
     "doctorTip": "急诊警示：Sudden shortness of breath and chest pain need urgent evaluation to rule out a pulmonary embolism."
+  },
+  {
+    "zh": "心房颤动",
+    "en": "atrial fibrillation",
+    "aliases": [
+      "房颤",
+      "AFib",
+      "AF"
+    ],
+    "dept": [
+      "心血管内科",
+      "急诊科"
+    ],
+    "category": "disease",
+    "proNote": "最常见的持续性心律失常，心房电活动紊乱，易致血栓栓塞（卒中）风险升高。",
+    "plainZh": "心跳不规律、乱跳，容易在心脏里形成血块增加中风风险",
+    "plainEn": "an irregular heartbeat that can raise the risk of blood clots and stroke",
+    "doctorTip": "问诊可用：Do you feel your heart racing, fluttering, or skipping beats?"
+  },
+  {
+    "zh": "心肌梗死",
+    "en": "myocardial infarction",
+    "aliases": [
+      "心梗",
+      "MI",
+      "heart attack"
+    ],
+    "dept": [
+      "心血管内科",
+      "急诊科"
+    ],
+    "category": "disease",
+    "proNote": "冠状动脉血流中断所致的心肌缺血坏死，属危急重症，须立即急救。",
+    "plainZh": "心脏的血管被堵住，心肌缺血坏死，需要马上抢救",
+    "plainEn": "a heart attack caused by blocked blood flow to part of the heart muscle",
+    "doctorTip": "急诊警示：Crushing chest pain spreading to your arm or jaw needs emergency care right away."
+  },
+  {
+    "zh": "心力衰竭",
+    "en": "heart failure",
+    "aliases": [
+      "心衰",
+      "HF",
+      "CHF"
+    ],
+    "dept": [
+      "心血管内科"
+    ],
+    "category": "disease",
+    "proNote": "心脏泵血或充盈功能受损导致呼吸困难、乏力与下肢水肿等临床综合征。",
+    "plainZh": "心脏泵血没力气了，容易喘、躺不平、腿肿",
+    "plainEn": "a condition where the heart cannot pump blood as strongly as the body needs",
+    "doctorTip": "随访可用：Have you needed extra pillows to breathe comfortably at night, or noticed ankle swelling?"
+  },
+  {
+    "zh": "心绞痛",
+    "en": "angina",
+    "aliases": [
+      "胸闷痛",
+      "angina pectoris"
+    ],
+    "dept": [
+      "心血管内科"
+    ],
+    "category": "symptom",
+    "proNote": "心肌暂时性缺血引起的阵发性胸骨后压榨感或疼痛，常由劳累或情绪激动诱发。",
+    "plainZh": "心脏供血一时不够引起的胸口闷痛或压榨感，休息或含药后常缓解",
+    "plainEn": "chest pain or pressure caused by temporarily reduced blood flow to the heart",
+    "doctorTip": "问诊可用：Does the chest tightness come on when you walk uphill and ease when you rest?"
+  },
+  {
+    "zh": "心悸",
+    "en": "palpitations",
+    "aliases": [
+      "心慌",
+      "心跳加速"
+    ],
+    "dept": [
+      "心血管内科",
+      "全科"
+    ],
+    "category": "symptom",
+    "proNote": "患者自觉心跳快、重击感、漏跳或不规则跳动的不适感。",
+    "plainZh": "能明显感觉到自己心跳快、重或者乱跳",
+    "plainEn": "a feeling that your heart is pounding, racing, or skipping beats",
+    "doctorTip": "问诊可用：When you get palpitations, how long do they last and what triggers them?"
+  },
+  {
+    "zh": "冠状动脉造影",
+    "en": "coronary angiography",
+    "aliases": [
+      "冠脉造影",
+      "angio"
+    ],
+    "dept": [
+      "心血管内科",
+      "影像科"
+    ],
+    "category": "exam",
+    "proNote": "经导管向冠状动脉注入造影剂并在 X 线下显影，是诊断冠心病的金标准。",
+    "plainZh": "把细管通到心脏血管打一点造影剂拍片子，看血管有没有堵或狭窄",
+    "plainEn": "an X-ray dye test using a thin tube to see if the heart arteries are narrowed or blocked",
+    "doctorTip": "知情沟通：Coronary angiography lets us directly check for blocked arteries and treat them if needed."
+  },
+  {
+    "zh": "脑卒中",
+    "en": "stroke",
+    "aliases": [
+      "中风",
+      "脑梗",
+      "CVA"
+    ],
+    "dept": [
+      "神经内科",
+      "急诊科"
+    ],
+    "category": "disease",
+    "proNote": "脑血管阻塞或破裂所致急性局灶性神经功能缺损，时间窗内救治至关重要。",
+    "plainZh": "俗称中风，脑血管堵了或破了，突然口角歪斜、说话不清或手脚没力要立刻急诊",
+    "plainEn": "a brain attack from a blocked or burst blood vessel; sudden weakness or slurred speech is an emergency",
+    "doctorTip": "急诊识别：When was the exact time the facial drooping or arm weakness started?"
+  },
+  {
+    "zh": "偏头痛",
+    "en": "migraine",
+    "aliases": [
+      "偏头疼"
+    ],
+    "dept": [
+      "神经内科"
+    ],
+    "category": "disease",
+    "proNote": "反复发作的搏动性头痛，常为单侧，可伴恶心、呕吐、畏光或畏声。",
+    "plainZh": "一阵一阵一跳一跳的剧烈头痛，常怕光怕吵、想吐",
+    "plainEn": "a throbbing headache, often on one side, that can come with nausea or sensitivity to light",
+    "doctorTip": "问诊可用：Do you see any flashing lights or feel sick to your stomach before the headache starts?"
+  },
+  {
+    "zh": "癫痫",
+    "en": "epilepsy",
+    "aliases": [
+      "羊角风",
+      "抽搐发作",
+      "seizure disorder"
+    ],
+    "dept": [
+      "神经内科"
+    ],
+    "category": "disease",
+    "proNote": "脑部神经元异常同步放电引起反复非诱发性发作的慢性神经系统疾病。",
+    "plainZh": "大脑异常放电导致反复抽搐、发呆或短暂失去意识",
+    "plainEn": "a brain condition that causes repeated seizures",
+    "doctorTip": "问诊可用：Did you notice any warning signs before the seizure, and how long did it last?"
+  },
+  {
+    "zh": "晕厥",
+    "en": "syncope",
+    "aliases": [
+      "昏厥",
+      "突然晕倒",
+      "fainting"
+    ],
+    "dept": [
+      "神经内科",
+      "心血管内科",
+      "急诊科"
+    ],
+    "category": "symptom",
+    "proNote": "一过性全脑低灌注导致的短暂意识丧失，常迅速自行恢复，需排除心源性病因。",
+    "plainZh": "突然眼前发黑、晕倒几秒钟又很快醒过来，需要排查心脏或血压原因",
+    "plainEn": "a brief loss of consciousness, or fainting, caused by a temporary drop in blood flow to the brain",
+    "doctorTip": "安全排查：Did you feel dizzy before passing out, or did it happen suddenly without warning?"
+  },
+  {
+    "zh": "脑电图",
+    "en": "electroencephalogram",
+    "aliases": [
+      "EEG"
+    ],
+    "dept": [
+      "神经内科",
+      "儿科"
+    ],
+    "category": "exam",
+    "proNote": "通过头皮电极无创记录大脑自发电活动，常用于癫痫及意识障碍评估。",
+    "plainZh": "在头皮贴感应片测脑电波的检查，不疼也没辐射",
+    "plainEn": "a painless test using small sensors on your scalp to record brain wave activity",
+    "doctorTip": "检查说明：An EEG is completely painless and measures your brain waves while you rest."
+  },
+  {
+    "zh": "胃食管反流病",
+    "en": "gastroesophageal reflux disease",
+    "aliases": [
+      "反流性食管炎",
+      "GERD",
+      "acid reflux"
+    ],
+    "dept": [
+      "消化内科"
+    ],
+    "category": "disease",
+    "proNote": "胃十二指肠内容物反流入食管引起的烧心、反酸等症状或黏膜损伤。",
+    "plainZh": "胃酸往上反到食管里，觉得胸口烧心、嘴里发酸",
+    "plainEn": "acid reflux where stomach acid flows back up and causes heartburn",
+    "doctorTip": "生活建议：Try not to lie down for at least two to three hours after eating."
+  },
+  {
+    "zh": "消化性溃疡",
+    "en": "peptic ulcer",
+    "aliases": [
+      "胃溃疡",
+      "十二指肠溃疡"
+    ],
+    "dept": [
+      "消化内科"
+    ],
+    "category": "disease",
+    "proNote": "胃或十二指肠黏膜被胃酸及胃蛋白酶消化形成的缺损，常与幽门螺杆菌或 NSAID 相关。",
+    "plainZh": "胃或十二指肠内壁破了个小坑/伤口，空腹或饭后容易上腹痛",
+    "plainEn": "a sore in the lining of the stomach or upper small intestine",
+    "doctorTip": "用药核查：Do you often take pain relievers like ibuprofen or aspirin?"
+  },
+  {
+    "zh": "结肠镜",
+    "en": "colonoscopy",
+    "aliases": [
+      "肠镜"
+    ],
+    "dept": [
+      "消化内科",
+      "普外科"
+    ],
+    "category": "exam",
+    "proNote": "经肛门插入软式内镜直视观察全结肠黏膜，可同时行息肉切除或活检。",
+    "plainZh": "做肠道内窥镜检查，检查前需要喝泻药把肠道彻底清干净",
+    "plainEn": "a scope test to look inside your large intestine; it requires bowel prep beforehand",
+    "doctorTip": "准备提示：We will give you detailed bowel prep instructions from the endoscopy center."
+  },
+  {
+    "zh": "活检",
+    "en": "biopsy",
+    "aliases": [
+      "组织活检",
+      "取病理"
+    ],
+    "dept": [
+      "肿瘤科",
+      "消化内科",
+      "外科",
+      "病理科"
+    ],
+    "category": "exam",
+    "proNote": "从病变部位取少量组织样本行病理学检查，是明确肿瘤良恶性的关键依据。",
+    "plainZh": "取一小块组织送去化验，用来明确具体是什么病变",
+    "plainEn": "taking a tiny sample of tissue to examine under a microscope for a clear diagnosis",
+    "doctorTip": "解释安慰：A biopsy is the safest and most reliable way to know exactly what this spot is."
+  },
+  {
+    "zh": "幽门螺杆菌",
+    "en": "Helicobacter pylori",
+    "aliases": [
+      "H. pylori",
+      "幽门螺旋杆菌"
+    ],
+    "dept": [
+      "消化内科"
+    ],
+    "category": "disease",
+    "proNote": "定植于胃黏膜的革兰阴性杆菌，与慢性胃炎、消化性溃疡及胃癌密切相关。",
+    "plainZh": "一种长在胃里的细菌，容易引起胃炎、胃溃疡，可通过呼气试验检查",
+    "plainEn": "a common stomach bacterium that can cause gastritis and ulcers, often checked with a breath test",
+    "doctorTip": "检查提示：For the breath test, avoid antibiotics and acid blockers beforehand as directed."
+  },
+  {
+    "zh": "肺炎",
+    "en": "pneumonia",
+    "aliases": [
+      "肺部感染"
+    ],
+    "dept": [
+      "呼吸内科",
+      "儿科",
+      "急诊科"
+    ],
+    "category": "disease",
+    "proNote": "终末气道、肺泡及肺间质的感染性炎症，常见病原体为细菌、病毒及支原体。",
+    "plainZh": "肺部发炎感染了，常有发烧、咳嗽、痰多或喘",
+    "plainEn": "an infection that inflames the air sacs in one or both lungs",
+    "doctorTip": "问诊可用：Are you coughing up any colored mucus or feeling short of breath?"
+  },
+  {
+    "zh": "呼吸困难",
+    "en": "dyspnea",
+    "aliases": [
+      "气促",
+      "喘不上气",
+      "shortness of breath"
+    ],
+    "dept": [
+      "呼吸内科",
+      "心血管内科",
+      "急诊科"
+    ],
+    "category": "symptom",
+    "proNote": "患者主观感觉空气不足、呼吸费力，客观上可伴呼吸频率、深度及节律改变。",
+    "plainZh": "觉得喘气费劲、气不够用或胸闷",
+    "plainEn": "feeling short of breath or having trouble breathing comfortably",
+    "doctorTip": "急诊评估：Did this shortness of breath start suddenly or build up gradually?"
+  },
+  {
+    "zh": "甲状腺功能检查",
+    "en": "thyroid function test",
+    "aliases": [
+      "甲功",
+      "TFT",
+      "TSH"
+    ],
+    "dept": [
+      "内分泌科",
+      "全科"
+    ],
+    "category": "exam",
+    "proNote": "检测 TSH、FT3、FT4 等指标，用于筛查甲亢或甲减。",
+    "plainZh": "抽血看甲状腺激素水平是偏高（甲亢）还是偏低（甲减）",
+    "plainEn": "a blood test to check whether your thyroid gland is overactive or underactive",
+    "doctorTip": "问诊可用：Have you noticed unexplained weight changes, heat sensitivity, or fatigue?"
+  },
+  {
+    "zh": "蛋白尿",
+    "en": "proteinuria",
+    "aliases": [
+      "尿蛋白"
+    ],
+    "dept": [
+      "肾内科",
+      "泌尿外科"
+    ],
+    "category": "symptom",
+    "proNote": "尿液中蛋白质排泄量异常增高，常见于肾小球或肾小管损伤。",
+    "plainZh": "小便里漏出多余蛋白质，有时会看到尿液泡沫很多不容易散",
+    "plainEn": "excess protein in the urine, which can be a sign of kidney irritation or damage",
+    "doctorTip": "问诊可用：Have you noticed foamy urine or swelling around your eyes or ankles?"
+  },
+  {
+    "zh": "水肿",
+    "en": "edema",
+    "aliases": [
+      "浮肿",
+      "oedema",
+      "swelling"
+    ],
+    "dept": [
+      "肾内科",
+      "心血管内科",
+      "全科"
+    ],
+    "category": "symptom",
+    "proNote": "组织间隙液体过多积聚，按压胫前皮肤可呈凹陷性。",
+    "plainZh": "身体或腿脚攒水发肿，按下去可能有个小坑",
+    "plainEn": "swelling caused by extra fluid trapped in the body tissues, often in the legs or ankles",
+    "doctorTip": "体格询问：Is the swelling worse at the end of the day or first thing in the morning?"
+  },
+  {
+    "zh": "贫血",
+    "en": "anemia",
+    "aliases": [
+      "anaemia",
+      "血红蛋白偏低"
+    ],
+    "dept": [
+      "血液科",
+      "内科",
+      "妇产科"
+    ],
+    "category": "disease",
+    "proNote": "外周血红细胞或血红蛋白低于正常参考值，致组织供氧能力下降。",
+    "plainZh": "血液里红细胞或血红蛋白不够，容易脸色发白、头晕、乏力",
+    "plainEn": "a low level of red blood cells or hemoglobin, which can make you feel tired or dizzy",
+    "doctorTip": "问诊可用：Have you been feeling unusually tired, pale, or short of breath on exertion?"
+  },
+  {
+    "zh": "类风湿关节炎",
+    "en": "rheumatoid arthritis",
+    "aliases": [
+      "类风湿",
+      "RA"
+    ],
+    "dept": [
+      "风湿免疫科",
+      "骨科"
+    ],
+    "category": "disease",
+    "proNote": "以慢性对称性多关节滑膜炎为特征的自身免疫性疾病，常伴晨僵。",
+    "plainZh": "一种免疫系统攻击关节的慢性炎症，常早上醒来手指僵硬疼痛",
+    "plainEn": "an autoimmune condition causing painful, swollen joints and morning stiffness",
+    "doctorTip": "问诊可用：How long does your joint stiffness last after you wake up in the morning?"
+  },
+  {
+    "zh": "骨关节炎",
+    "en": "osteoarthritis",
+    "aliases": [
+      "骨性关节炎",
+      "OA",
+      "关节退变"
+    ],
+    "dept": [
+      "骨科",
+      "康复科"
+    ],
+    "category": "disease",
+    "proNote": "以关节软骨退变、骨质增生为主的慢性退行性关节病，常见于膝、髋关节。",
+    "plainZh": "关节软骨磨损老化引起疼痛、僵硬，上下楼或走远路更容易疼",
+    "plainEn": "wear-and-tear arthritis where joint cartilage breaks down over time",
+    "doctorTip": "随访可用：Does your knee hurt more when going up and down stairs?"
+  },
+  {
+    "zh": "痛风",
+    "en": "gout",
+    "aliases": [
+      "高尿酸痛风"
+    ],
+    "dept": [
+      "风湿免疫科",
+      "内分泌科"
+    ],
+    "category": "disease",
+    "proNote": "血尿酸升高导致尿酸盐结晶沉积于关节引起的急性炎症性关节病。",
+    "plainZh": "血液尿酸太高，结晶扎在关节里突然剧烈红肿热痛，常见于大脚趾",
+    "plainEn": "a sudden, very painful form of arthritis caused by uric acid crystals in the joint",
+    "doctorTip": "饮食提醒：Limiting alcohol, organ meats, and sugary drinks can help reduce gout flares."
+  },
+  {
+    "zh": "糖化血红蛋白",
+    "en": "HbA1c",
+    "aliases": [
+      "A1C",
+      "hemoglobin A1c",
+      "glycated hemoglobin"
+    ],
+    "dept": [
+      "内分泌科",
+      "全科"
+    ],
+    "category": "exam",
+    "proNote": "反映近 2–3 个月平均血糖水平的金指标，不受单次进食波动影响。",
+    "plainZh": "抽血看您过去两三个月的平均血糖控制得好不好",
+    "plainEn": "a blood test showing your average blood sugar level over the past two to three months",
+    "doctorTip": "沟通说明：Your HbA1c gives us a three-month picture of how well your blood sugar is controlled."
+  },
+  {
+    "zh": "阑尾炎",
+    "en": "appendicitis",
+    "aliases": [],
+    "dept": [
+      "普外科",
+      "急诊科"
+    ],
+    "category": "disease",
+    "proNote": "阑尾管腔梗阻及感染引发的急腹症，典型为转移性右下腹痛伴压痛反跳痛。",
+    "plainZh": "右下腹那个小管子发炎了，常先肚脐周围疼再转到右下腹",
+    "plainEn": "inflammation of the appendix, often causing pain that moves to the lower right belly",
+    "doctorTip": "急诊查体：Did the pain start near your belly button and then move down to your lower right side?"
+  },
+  {
+    "zh": "骨折",
+    "en": "fracture",
+    "aliases": [
+      "骨裂",
+      "broken bone"
+    ],
+    "dept": [
+      "骨科",
+      "急诊科"
+    ],
+    "category": "disease",
+    "proNote": "骨的完整性或连续性中断，需 X 线或 CT 评估移位并决定固定或手术。",
+    "plainZh": "骨头断了或裂了，需要拍片确认需不需要打石膏或手术固定",
+    "plainEn": "a crack or break in a bone",
+    "doctorTip": "问诊可用：Can you bear weight on it, or feel any numbness or tingling below the injury?"
+  },
+  {
+    "zh": "脓毒症",
+    "en": "sepsis",
+    "aliases": [
+      "败血症"
+    ],
+    "dept": [
+      "急诊科",
+      "重症医学科",
+      "感染科"
+    ],
+    "category": "disease",
+    "proNote": "宿主对感染反应失调导致的危及生命的器官功能障碍。",
+    "plainZh": "严重感染引起全身反应甚至危及器官，需要立刻住院抢救治疗",
+    "plainEn": "a life-threatening reaction to infection that requires urgent hospital treatment",
+    "doctorTip": "急诊警示：High fever with confusion, fast breathing, or very low blood pressure needs immediate emergency care."
+  },
+  {
+    "zh": "布洛芬",
+    "en": "ibuprofen",
+    "aliases": [
+      "美林",
+      "芬必得"
+    ],
+    "dept": [
+      "药剂科",
+      "全科",
+      "骨科",
+      "儿科"
+    ],
+    "category": "drug",
+    "proNote": "常用非甾体抗炎解热镇痛药，宜餐后服用以减轻胃肠道刺激，肾功能不全者慎用。",
+    "plainZh": "常用退烧止痛消炎药，最好饭后吃以免伤胃，有胃溃疡或肾病要先告诉医生",
+    "plainEn": "a common pain, fever, and anti-inflammatory medicine best taken with food",
+    "doctorTip": "用药核查：Take ibuprofen with food, and avoid it if you have stomach ulcers or kidney disease."
+  },
+  {
+    "zh": "头孢菌素",
+    "en": "cephalosporin",
+    "aliases": [
+      "cephalosporins",
+      "头孢",
+      "头孢类"
+    ],
+    "dept": [
+      "药剂科",
+      "感染科",
+      "呼吸内科"
+    ],
+    "category": "drug",
+    "proNote": "β-内酰胺类广谱抗菌药，用药前须询问青霉素/头孢过敏史，用药期间避免饮酒。",
+    "plainZh": "头孢类消炎药，用前要确认过敏史，吃药期间及停药几天内不要喝酒",
+    "plainEn": "a class of antibiotics related to penicillin; check allergy history and avoid alcohol during treatment",
+    "doctorTip": "安全提醒：Are you allergic to penicillin or any cephalosporin antibiotics?"
+  },
+  {
+    "zh": "青霉素",
+    "en": "penicillin",
+    "aliases": [
+      "盘尼西林"
+    ],
+    "dept": [
+      "药剂科",
+      "感染科",
+      "全科"
+    ],
+    "category": "drug",
+    "proNote": "经典 β-内酰胺类抗生素，使用前必须明确既往过敏史以防严重过敏性休克。",
+    "plainZh": "经典抗生素，使用前一定要确认以前打过或吃过有没有过敏起疹子或喘不上气",
+    "plainEn": "a classic antibiotic; always confirm whether the patient has ever had a penicillin allergy",
+    "doctorTip": "必问安全项：Do you have any allergy to penicillin, and what reaction did you have?"
+  },
+  {
+    "zh": "甲氨蝶呤",
+    "en": "methotrexate",
+    "aliases": [
+      "MTX"
+    ],
+    "dept": [
+      "风湿免疫科",
+      "肿瘤科",
+      "药剂科"
+    ],
+    "category": "drug",
+    "proNote": "免疫抑制剂/抗代谢药，风湿病通常**每周仅服用一次**，切勿误为每日服用，妊娠期禁用。",
+    "plainZh": "风湿科常用免疫调节药，通常每周只吃一次，千万不能每天吃，备孕和孕妇禁用",
+    "plainEn": "an immune-modulating medicine usually taken ONCE A WEEK—never daily—and avoided in pregnancy",
+    "doctorTip": "高危核对：Please double-check the schedule—methotrexate for arthritis is taken once a week, not every day."
+  },
+  {
+    "zh": "二甲双胍",
+    "en": "metformin",
+    "aliases": [
+      "格华止"
+    ],
+    "dept": [
+      "内分泌科",
+      "药剂科",
+      "全科"
+    ],
+    "category": "drug",
+    "proNote": "2型糖尿病一线口服降糖药，常见胃肠反应；增强造影或肾功能显著下降时需遵医嘱评估停用时机。",
+    "plainZh": "常见的降糖药，随餐吃可以少刺激胃；如果要做打药的增强CT，记得提前告诉医生您在吃它",
+    "plainEn": "a first-line diabetes pill best taken with meals; tell the team if you take it before contrast scans",
+    "doctorTip": "造影核查：Let the radiology team know you take metformin before any contrast-enhanced CT."
+  },
+  {
+    "zh": "氨氯地平",
+    "en": "amlodipine",
+    "aliases": [
+      "络活喜"
+    ],
+    "dept": [
+      "心血管内科",
+      "药剂科"
+    ],
+    "category": "drug",
+    "proNote": "二氢吡啶类钙通道阻滞剂（长效降压药），常见不良反应为踝部水肿、面部潮红。",
+    "plainZh": "常见长效降压药，一般一天吃一次，少数人可能会有脚踝轻微浮肿或脸发热",
+    "plainEn": "a once-daily blood pressure medicine; mild ankle swelling can be a side effect",
+    "doctorTip": "随访可用：Have you noticed any ankle swelling or dizziness since starting amlodipine?"
+  },
+  {
+    "zh": "奥美拉唑",
+    "en": "omeprazole",
+    "aliases": [
+      "洛赛克"
+    ],
+    "dept": [
+      "消化内科",
+      "药剂科"
+    ],
+    "category": "drug",
+    "proNote": "质子泵抑制剂（PPI），抑制胃酸分泌，通常于餐前 30 分钟服用效果更佳。",
+    "plainZh": "强效抑酸护胃药，一般饭前半小时吃效果最好，不要掰碎或嚼碎",
+    "plainEn": "an acid-reducing stomach medicine usually taken 30 minutes before a meal",
+    "doctorTip": "用药指导：Take omeprazole about 30 minutes before breakfast and swallow the capsule whole."
+  },
+  {
+    "zh": "华法林",
+    "en": "warfarin",
+    "aliases": [
+      "可密定"
+    ],
+    "dept": [
+      "心血管内科",
+      "血液科",
+      "药剂科"
+    ],
+    "category": "drug",
+    "proNote": "维生素 K 拮抗剂（抗凝药），需定期监测 INR 并保持深绿色蔬菜摄入相对稳定。",
+    "plainZh": "防血栓的抗凝药，需要定期抽血查凝血指标 INR，绿叶菜每天吃量尽量保持稳定",
+    "plainEn": "a blood thinner requiring regular INR blood tests and consistent vitamin K intake",
+    "doctorTip": "安全提醒：Keep your leafy green vegetable intake steady and never skip your INR checks."
+  },
+  {
+    "zh": "头孢曲松",
+    "en": "ceftriaxone",
+    "aliases": [
+      "罗氏芬"
+    ],
+    "dept": [
+      "感染科",
+      "急诊科",
+      "药剂科"
+    ],
+    "category": "drug",
+    "proNote": "第三代头孢菌素类静脉抗菌药，使用前确认β-内酰胺过敏史。",
+    "plainZh": "三代头孢类消炎针，用之前要先确认有没有青霉素或头孢过敏",
+    "plainEn": "a strong injectable cephalosporin antibiotic; confirm any antibiotic allergies first",
+    "doctorTip": "安全核查：Any prior rash or breathing reaction to penicillin or cephalosporins?"
+  },
+  {
+    "zh": "氯雷他定",
+    "en": "loratadine",
+    "aliases": [
+      "开瑞坦"
+    ],
+    "dept": [
+      "皮肤科",
+      "耳鼻喉科",
+      "药剂科"
+    ],
+    "category": "drug",
+    "proNote": "第二代非镇静抗组胺药，用于过敏性鼻炎与荨麻疹，通常不易嗜睡。",
+    "plainZh": "常用抗过敏药，缓解打喷嚏、流鼻涕、起风团，一般不容易犯困",
+    "plainEn": "a non-drowsy allergy medicine for sneezing, itchy eyes, or hives",
+    "doctorTip": "用药说明：Loratadine is usually taken once a day and causes less drowsiness than older allergy pills."
+  },
+  {
+    "zh": "沙丁胺醇",
+    "en": "albuterol",
+    "aliases": [
+      "salbutamol",
+      "万托林",
+      "急救喷雾"
+    ],
+    "dept": [
+      "呼吸内科",
+      "急诊科",
+      "药剂科"
+    ],
+    "category": "drug",
+    "proNote": "短效 β2 受体激动剂（SABA），哮喘急性喘息发作的急救支气管舒张吸入剂。",
+    "plainZh": "哮喘突然喘不上气时用的急救喷雾，能快速把气道打开",
+    "plainEn": "a quick-relief rescue inhaler used to open airways during sudden wheezing or asthma attacks",
+    "doctorTip": "用法核对：How often have you needed your rescue inhaler this week?"
+  },
+  {
+    "zh": "子痫前期",
+    "en": "preeclampsia",
+    "aliases": [
+      "先兆子痫"
+    ],
+    "dept": [
+      "妇产科",
+      "急诊科"
+    ],
+    "category": "disease",
+    "proNote": "妊娠 20 周后新发高血压伴蛋白尿或靶器官受累的严重妊娠期并发症。",
+    "plainZh": "怀孕中晚期出现血压高、尿蛋白或头痛眼花，需要严密监测保护母婴安全",
+    "plainEn": "a serious pregnancy condition with high blood pressure and signs of organ stress like protein in urine",
+    "doctorTip": "警示症状：Call right away for severe headache, vision changes, or upper belly pain during pregnancy."
+  },
+  {
+    "zh": "子宫肌瘤",
+    "en": "uterine fibroid",
+    "aliases": [
+      "uterine fibroids",
+      "myoma",
+      "leiomyoma"
+    ],
+    "dept": [
+      "妇产科"
+    ],
+    "category": "disease",
+    "proNote": "女性最常见的子宫平滑肌良性肿瘤，可致月经量增多、经期延长或压迫症状。",
+    "plainZh": "子宫里常见的良性肉疙瘩，多数不严重，可能引起月经多或肚子坠胀",
+    "plainEn": "a common, non-cancerous growth in the wall of the uterus",
+    "doctorTip": "安慰解释：Fibroids are non-cancerous; treatment depends on your symptoms and future pregnancy plans."
+  },
+  {
+    "zh": "过敏性鼻炎",
+    "en": "allergic rhinitis",
+    "aliases": [
+      "花粉症",
+      "hay fever"
+    ],
+    "dept": [
+      "耳鼻喉科",
+      "呼吸内科"
+    ],
+    "category": "disease",
+    "proNote": "接触花粉、尘螨等变应原引起的鼻黏膜非感染性炎症。",
+    "plainZh": "鼻子对花粉、尘螨等过敏，常阵发性打喷嚏、流清水涕、鼻痒鼻塞",
+    "plainEn": "nasal allergy symptoms like sneezing and runny nose triggered by pollen or dust mites",
+    "doctorTip": "问诊可用：Do your symptoms flare up during certain seasons or around dust or pets?"
+  },
+  {
+    "zh": "青光眼",
+    "en": "glaucoma",
+    "aliases": [
+      "眼压升高"
+    ],
+    "dept": [
+      "眼科"
+    ],
+    "category": "disease",
+    "proNote": "以视神经凹陷性萎缩和视野缺损为特征的眼病，多与眼压升高相关。",
+    "plainZh": "眼压太高损伤视神经，可能慢慢影响视野甚至失明，需要按时滴眼药水复查",
+    "plainEn": "an eye condition, often linked to high eye pressure, that damages the optic nerve over time",
+    "doctorTip": "随访提醒：Using your eye drops every day is vital to protect your remaining vision."
+  },
+  {
+    "zh": "白内障",
+    "en": "cataract",
+    "aliases": [
+      "晶状体浑浊"
+    ],
+    "dept": [
+      "眼科"
+    ],
+    "category": "disease",
+    "proNote": "晶状体混浊导致的无痛性渐进性视力下降。",
+    "plainZh": "眼睛里的镜头变模糊了，看东西像隔着一层雾，可通过小手术换透明人工晶体",
+    "plainEn": "clouding of the eye natural lens, causing blurry vision that surgery can usually clear",
+    "doctorTip": "解释安慰：Cataract surgery is a common, brief procedure to replace the cloudy lens."
+  },
+  {
+    "zh": "荨麻疹",
+    "en": "urticaria",
+    "aliases": [
+      "风团",
+      "风疹块",
+      "hives"
+    ],
+    "dept": [
+      "皮肤科",
+      "急诊科"
+    ],
+    "category": "disease",
+    "proNote": "皮肤黏膜小血管扩张渗透性增加引起的局限性水肿反应，俗称风团。",
+    "plainZh": "身上突然起一块块很痒的红疙瘩/风团，常常几小时消掉又在别处长出来",
+    "plainEn": "itchy, raised welts on the skin that often come and go quickly",
+    "doctorTip": "急诊排查：Seek immediate help if hives come with lip swelling, hoarse voice, or trouble breathing."
+  },
+  {
+    "zh": "湿疹",
+    "en": "eczema",
+    "aliases": [
+      "特应性皮炎",
+      "atopic dermatitis"
+    ],
+    "dept": [
+      "皮肤科",
+      "儿科"
+    ],
+    "category": "disease",
+    "proNote": "慢性炎症性瘙痒性皮肤病，表现为红斑、干燥、脱屑或渗出，基础护理重在保湿。",
+    "plainZh": "皮肤发干发红起小疹子很痒，平时坚持擦保湿霜、少抓挠很重要",
+    "plainEn": "a chronic dry, itchy skin condition managed with gentle moisturizers and prescribed creams",
+    "doctorTip": "护理建议：Apply thick, fragrance-free moisturizer right after a lukewarm bath."
+  },
+  {
+    "zh": "心肾不交",
+    "en": "disharmony between heart and kidney",
+    "aliases": [
+      "心肾不交证",
+      "heart-kidney non-interaction"
+    ],
+    "dept": [
+      "中医科",
+      "神经内科"
+    ],
+    "category": "disease",
+    "proNote": "中医常见证候，指心火亢盛、肾阴不足、水火失济，多见失眠多梦、心烦心悸、腰膝酸软。",
+    "plainZh": "中医里常见的失眠证型，简单说就是上面心火旺、下面肾阴不足，容易睡不着、心烦手心热",
+    "plainEn": "a traditional Chinese medicine pattern often linked to insomnia, restlessness, and feeling warm or drained",
+    "doctorTip": "跨文化解释：Explain gently that this is a TCM pattern description rather than structural heart or kidney disease."
+  },
+  {
+    "zh": "针灸",
+    "en": "acupuncture",
+    "aliases": [
+      "针刺疗法"
+    ],
+    "dept": [
+      "中医科",
+      "康复科"
+    ],
+    "category": "procedure",
+    "proNote": "中医外治法，通过细针刺激特定穴位调节气血与神经功能，常用于疼痛与功能障碍。",
+    "plainZh": "用很细的一次性无菌针扎在穴位上，常用来缓解疼痛或调理身体",
+    "plainEn": "a treatment using very thin sterile needles at specific body points, often for pain relief",
+    "doctorTip": "知情沟通：Confirm any bleeding disorders or blood thinner use before acupuncture."
+  },
+  {
+    "zh": "脉象",
+    "en": "pulse diagnosis",
+    "aliases": [
+      "把脉",
+      "切脉"
+    ],
+    "dept": [
+      "中医科"
+    ],
+    "category": "exam",
+    "proNote": "中医四诊（望闻问切）之一，通过诊察寸口脉的频率、节律、强弱辅助辨证。",
+    "plainZh": "中医医生通过搭手腕摸脉搏跳动的特点来辅助判断身体状态",
+    "plainEn": "a traditional Chinese medicine exam where the doctor feels the wrist pulse to assess body balance",
+    "doctorTip": "跨文化说明：Explain clearly that wrist pulse reading is part of traditional TCM assessment."
+  },
+  {
+    "zh": "舌苔",
+    "en": "tongue coating",
+    "aliases": [
+      "舌诊",
+      "观舌"
+    ],
+    "dept": [
+      "中医科"
+    ],
+    "category": "exam",
+    "proNote": "中医望诊重要内容，观察舌质颜色、胖瘦及舌苔厚薄腻润以判断寒热虚实。",
+    "plainZh": "中医医生通过看舌头颜色和上面一层苔的厚薄来判断体质和病情",
+    "plainEn": "examining the color and coating of the tongue as part of a traditional Chinese medicine checkup",
+    "doctorTip": "配合提醒：Ask the patient gently to avoid brushing the tongue or drinking coffee right before the visit."
+  },
+  {
+    "zh": "脾阳虚",
+    "en": "spleen yang deficiency",
+    "aliases": [
+      "脾阳虚证"
+    ],
+    "dept": [
+      "中医科",
+      "消化内科"
+    ],
+    "category": "disease",
+    "proNote": "中医脾胃虚寒证候，多见畏寒肢冷、食少腹胀、便溏等表现。",
+    "plainZh": "中医所说的脾胃偏虚寒，容易怕冷、消化不良、吃点凉东西就拉肚子",
+    "plainEn": "a traditional Chinese medicine pattern describing weak, cold digestion with bloating or loose stools",
+    "doctorTip": "跨文化解释：Clarify that TCM spleen refers to digestive function rather than the anatomical spleen organ."
   }
 ]

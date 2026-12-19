@@ -207,11 +207,24 @@ async function init() {
   $('#copilotSubInput').addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); scanCopilotSubtitle(); }
   });
+  const termSearchInput = $('#copilotTermSearchInput');
+  const termSearchBtn = $('#copilotTermSearchBtn');
+  if (termSearchInput) {
+    termSearchInput.addEventListener('input', () => scheduleCopilotSearch());
+    termSearchInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); searchCopilotGlossary(); }
+      else if (e.key === 'Escape') { $('#copilotTermSearchResults').hidden = true; }
+    });
+  }
+  if (termSearchBtn) termSearchBtn.onclick = () => searchCopilotGlossary();
   $('#copilotClearBtn').onclick = () => {
     state.copilotTerms = [];
     state.copilotVisuals = [];
-    $('#copilotSubList').innerHTML = '<p class="empty">等待现场字幕输入…（可点击「🎤 开始离线监听」或直接输入字幕）</p>';
-    $('#copilotTermList').innerHTML = '<p class="empty">听到医学术语时将自动弹出中英对照与解释。</p>';
+    $('#copilotSubList').innerHTML = '<p class="empty">等待现场字幕输入…（点击「🎤 开始离线监听」或直接输入字幕；识别偏差时可点每句右侧「✏️ 修正」）</p>';
+    $('#copilotTermList').innerHTML = '<p class="empty">听到医学术语时将自动弹出中英对照与解释（已内置 19,850+ 离线双语医学词条）。</p>';
+    if (termSearchInput) termSearchInput.value = '';
+    const srBox = $('#copilotTermSearchResults');
+    if (srBox) { srBox.hidden = true; srBox.innerHTML = ''; }
     renderCopilotVisuals();
   };
   // 三方共享临床图鉴视图与大图灯箱事件绑定
@@ -1599,19 +1612,148 @@ function renderCopilotBrief(data) {
     : '<p class="empty">当前设定无特殊跨文化冲突或红线预警。可在左栏选择宗教、饮食、文化禁忌或科室，或在右栏「🔒 患者预评估」自由输入情况。</p>';
 }
 
-async function scanCopilotSubtitle(overrideText = '', asrCorrections = []) {
+let copilotSearchTimer = null;
+function scheduleCopilotSearch() {
+  clearTimeout(copilotSearchTimer);
+  const q = ($('#copilotTermSearchInput')?.value || '').trim();
+  const resBox = $('#copilotTermSearchResults');
+  if (!q) {
+    if (resBox) { resBox.hidden = true; resBox.innerHTML = ''; }
+    return;
+  }
+  copilotSearchTimer = setTimeout(() => searchCopilotGlossary(), 150);
+}
+
+async function searchCopilotGlossary(overrideQuery = '') {
+  const input = $('#copilotTermSearchInput');
+  const resBox = $('#copilotTermSearchResults');
+  if (!input || !resBox) return;
+  if (overrideQuery) input.value = overrideQuery;
+  const q = input.value.trim();
+  if (!q) {
+    resBox.hidden = true;
+    resBox.innerHTML = '';
+    return;
+  }
+  try {
+    const params = new URLSearchParams({
+      q,
+      dept: $('#department')?.value || '',
+      role: state.copilotRole || 'interpreter',
+      limit: '10',
+    });
+    const resp = await fetch('/api/copilot/search?' + params.toString());
+    const data = await resp.json();
+    const items = Array.isArray(data.items) ? data.items : [];
+    resBox.hidden = false;
+    if (!items.length) {
+      resBox.innerHTML = '<div class="copilotSearchEmpty">未找到匹配词条，可换用中文名、英文词根、拼音或 ICD-11 编码再试。</div>';
+      return;
+    }
+    resBox.innerHTML = '';
+    for (const item of items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'copilotSearchItem';
+      const meta = [item.category, item.code ? `ICD-11 ${item.code}` : '', item.source].filter(Boolean).join(' · ');
+      btn.innerHTML = `<div class="copilotSearchItemMain">
+        <div><span class="copilotSearchItemZh">${esc(item.zh)}</span><span class="copilotSearchItemEn">${esc(item.en)}</span></div>
+        ${meta ? `<div class="copilotSearchItemMeta">${esc(meta)}</div>` : ''}
+      </div><span class="termBadge">置顶</span>`;
+      btn.onclick = () => {
+        const pinned = {...item, manualPinned: true};
+        state.copilotTerms = [pinned, ...state.copilotTerms.filter(x => x.zh !== item.zh)].slice(0, 30);
+        renderCopilotTerms();
+        resBox.hidden = true;
+        setStatus(`已手动置顶术语卡：${item.zh} / ${item.en}`);
+      };
+      resBox.appendChild(btn);
+    }
+  } catch (e) {
+    resBox.hidden = false;
+    resBox.innerHTML = `<div class="copilotSearchEmpty">查词失败：${esc(e.message)}</div>`;
+  }
+}
+
+function openCopilotSubEditor(lineEl, initialText) {
+  if (!lineEl) return;
+  const existing = lineEl.querySelector('.copilotSubEditRow');
+  if (existing) { existing.remove(); return; }
+  const row = document.createElement('div');
+  row.className = 'copilotSubEditRow';
+  const editInput = document.createElement('input');
+  editInput.type = 'text';
+  editInput.value = initialText || '';
+  editInput.placeholder = '手动修正字幕内容，回车重新匹配术语…';
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'button';
+  saveBtn.className = 'primary';
+  saveBtn.textContent = '重新识别';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'ghost';
+  cancelBtn.textContent = '取消';
+  const commit = () => {
+    const fixed = editInput.value.trim();
+    if (!fixed) return;
+    scanCopilotSubtitle(fixed, [], lineEl);
+  };
+  saveBtn.onclick = commit;
+  cancelBtn.onclick = () => row.remove();
+  editInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); commit(); }
+    else if (e.key === 'Escape') { row.remove(); }
+  });
+  row.append(editInput, saveBtn, cancelBtn);
+  lineEl.appendChild(row);
+  editInput.focus();
+  editInput.select();
+}
+
+function renderCopilotSubLine(lineEl, displayTxt, allCorr, hitCount) {
+  const uniq = [];
+  const seen = new Set();
+  for (const c of allCorr) {
+    const k = `${c.from}->${c.to}`;
+    if (!seen.has(k)) { seen.add(k); uniq.push({label: `${c.from}→${c.to}`, isEn: c.lang === 'en'}); }
+  }
+  const badges = uniq.map(b =>
+    `<span class="termBadge${b.isEn ? ' enFix' : ''}">纠偏：${esc(b.label)}</span>`
+  ).join(' ');
+  lineEl.innerHTML = `<div class="copilotSubRow">
+    <div class="copilotSubText">${esc(displayTxt)}${badges ? ' ' + badges : ''}</div>
+    <button type="button" class="copilotSubEditBtn" title="识别有误？手动修正并重新匹配术语">✏️ 修正</button>
+  </div>`;
+  const editBtn = lineEl.querySelector('.copilotSubEditBtn');
+  if (editBtn) editBtn.onclick = () => openCopilotSubEditor(lineEl, displayTxt);
+  if (hitCount === 0) {
+    const hint = document.createElement('div');
+    hint.className = 'copilotSubMissHint';
+    hint.innerHTML = '未命中术语？<button type="button" data-act="edit">手动修正本句</button> 或 <button type="button" data-act="search">在右侧查词</button>';
+    hint.querySelector('[data-act="edit"]').onclick = () => openCopilotSubEditor(lineEl, displayTxt);
+    hint.querySelector('[data-act="search"]').onclick = () => {
+      const sInput = $('#copilotTermSearchInput');
+      if (sInput) { sInput.focus(); if (displayTxt.length <= 40) searchCopilotGlossary(displayTxt); }
+    };
+    lineEl.appendChild(hint);
+  }
+}
+
+async function scanCopilotSubtitle(overrideText = '', asrCorrections = [], existingLineEl = null) {
   const input = $('#copilotSubInput');
   const text = (overrideText || input.value).trim();
   if (!text) return;
-  if (!overrideText) input.value = '';
+  if (!overrideText && !existingLineEl) input.value = '';
   const subList = $('#copilotSubList');
   const emptySub = subList.querySelector('.empty');
   if (emptySub) emptySub.remove();
-  const line = document.createElement('div');
+  const line = existingLineEl || document.createElement('div');
   line.className = 'copilotSubLine';
-  line.textContent = text;
-  subList.appendChild(line);
-  subList.scrollTop = subList.scrollHeight;
+  renderCopilotSubLine(line, text, Array.isArray(asrCorrections) ? asrCorrections : [], -1);
+  if (!existingLineEl) {
+    subList.appendChild(line);
+    subList.scrollTop = subList.scrollHeight;
+  }
 
   try {
     const resp = await fetch('/api/copilot/terms', {
@@ -1625,16 +1767,9 @@ async function scanCopilotSubtitle(overrideText = '', asrCorrections = []) {
     });
     const data = await resp.json();
     const allCorr = [...(Array.isArray(asrCorrections) ? asrCorrections : []), ...(Array.isArray(data.corrections) ? data.corrections : [])];
-    if (allCorr.length) {
-      const uniq = [];
-      const seen = new Set();
-      for (const c of allCorr) {
-        const k = `${c.from}->${c.to}`;
-        if (!seen.has(k)) { seen.add(k); uniq.push(`${c.from}→${c.to}`); }
-      }
-      const displayTxt = data.correctedText || text;
-      line.innerHTML = `${esc(displayTxt)} <span class="termBadge">医学纠偏：${esc(uniq.join('、'))}</span>`;
-    }
+    const displayTxt = data.correctedText || text;
+    const hitCount = (resp.ok && Array.isArray(data.terms)) ? data.terms.length : 0;
+    renderCopilotSubLine(line, displayTxt, allCorr, hitCount);
     if (resp.ok && Array.isArray(data.terms) && data.terms.length) {
       // 新命中的术语置顶展示并按中文词去重
       for (const t of data.terms.reverse()) {
@@ -1806,7 +1941,7 @@ async function toggleCopilotMic() {
 function renderCopilotTerms() {
   const box = $('#copilotTermList');
   if (!state.copilotTerms.length) {
-    box.innerHTML = '<p class="empty">听到医学术语、药物或疾病名称时将自动弹出中英对照与权威出处（已内置 16,900+ 离线双语医学词条）。</p>';
+    box.innerHTML = '<p class="empty">听到医学术语、药物或疾病名称时将自动弹出中英对照与权威出处（已内置 19,850+ 离线双语医学词条）。</p>';
     return;
   }
   const isDoc = state.copilotRole === 'doctor';
@@ -1815,7 +1950,8 @@ function renderCopilotTerms() {
       <span class="termZh">${esc(t.zh)}</span>
       <span class="termEn">${esc(t.en)}</span>
       ${t.category ? `<span class="termBadge">${esc(t.category)}</span>` : ''}
-      ${t.corrected ? `<span class="termBadge">同音纠错：${esc(t.matchedText)} → ${esc(t.zh)}</span>` : ''}
+      ${t.manualPinned ? `<span class="termBadge enFix">手动检索</span>` : ''}
+      ${t.corrected ? `<span class="termBadge${/^[a-z]/i.test(t.matchedText || '') ? ' enFix' : ''}">自动纠偏：${esc(t.matchedText)} → ${esc(t.zh)} / ${esc(t.en)}</span>` : ''}
     </div>
     ${t.proNote ? `<div class="termNote"><b>专业释义：</b>${esc(t.proNote)}</div>` : ''}
     ${(t.plainZh || t.plainEn) ? `<div class="termNote"><b>通俗表达：</b>${esc(t.plainZh || '')}${t.plainZh && t.plainEn ? ' / ' : ''}${t.plainEn ? `<i>${esc(t.plainEn)}</i>` : ''}</div>` : ''}

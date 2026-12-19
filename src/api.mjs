@@ -7,7 +7,7 @@ import {err, callModel, parseJSON} from './llm.mjs';
 import {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, buildPromptPreview, tutorAnswer, intakeOpenTask, intakeReceptionTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, missingPlaceholders, missingRequiredPlaceholders, missingDefaultPlaceholders, isSameLang} from './agents.mjs';
 import {createTracker} from './turn-state.mjs';
 import {buildPreVisitBrief, assessPatientRisk} from './copilot.mjs';
-import {matchTerms, correctMedicalText, getHotwords, glossarySize, glossaryStats} from './glossary.mjs';
+import {matchTerms, correctMedicalText, searchGlossary, normalizeEnglishCase, getHotwords, glossarySize, glossaryStats} from './glossary.mjs';
 import * as msd from './msd.mjs';
 import {searchEthics, listEthics, ethicsSources} from './ethics.mjs';
 import {searchTextbooks, textbookStats} from './textbook-kb.mjs';
@@ -1105,12 +1105,25 @@ async function route(request, env) {
     const body = await request.json().catch(() => ({}));
     const role = body.role === 'doctor' ? 'doctor' : 'interpreter';
     const dept = body.dept || '';
-    const text = String(body.text || '');
-    const {correctedText, corrections} = correctMedicalText(text, {dept});
-    const terms = matchTerms(text, {dept, role, limit: Number(body.limit) || 8});
+    const rawText = String(body.text || '');
+    const {correctedText, corrections} = correctMedicalText(rawText, {dept});
+    // 对纠偏后的小写规范文本做术语匹配，避免 SenseVoice 全大写/拼写错误导致漏弹词；同时补充原文本兜底
+    const matchTarget = correctedText || rawText;
+    const terms = matchTerms(matchTarget, {dept, role, limit: Number(body.limit) || 8});
     const excludeImageIds = Array.isArray(body.excludeImageIds) ? body.excludeImageIds : [];
-    const visualAids = searchImages(correctedText || text, {dept, limit: 2, minScore: 14, excludeIds: excludeImageIds});
-    return json({terms, visualAids, correctedText, corrections, glossarySize: glossarySize(), stats: glossaryStats()});
+    const visualAids = searchImages(matchTarget, {dept, limit: 2, minScore: 14, excludeIds: excludeImageIds});
+    return json({terms, visualAids, rawText, correctedText, corrections, glossarySize: glossarySize(), stats: glossaryStats()});
+  }
+
+  if (routeName === 'GET /api/copilot/search') {
+    const q = (url.searchParams.get('q') || '').trim();
+    const dept = (url.searchParams.get('dept') || '').trim();
+    const category = (url.searchParams.get('category') || '').trim();
+    const role = url.searchParams.get('role') === 'doctor' ? 'doctor' : 'interpreter';
+    const limit = Math.max(1, Math.min(30, Number(url.searchParams.get('limit')) || 12));
+    if (!q) return json({query: '', count: 0, items: [], glossarySize: glossarySize()});
+    const items = searchGlossary(q, {dept, role, limit, category});
+    return json({query: q, count: items.length, items, glossarySize: glossarySize()});
   }
 
   if (routeName === 'GET /api/copilot/hotwords') {
@@ -1178,13 +1191,14 @@ async function route(request, env) {
     if (!r.ok) {
       return new Response(rawResp, {status: r.status, headers: {'Content-Type': r.headers.get('content-type') || 'application/json'}});
     }
-    // 对离线 ASR 输出补充一次 Node 侧医学白名单纠偏，确保任意本机 ASR 边车都能享受 16,900+ 医学/药物/ICD-11 纠错
+    // 对离线 ASR 输出统一执行：英文全大写→小写规范化 + 中英医学白名单纠偏
     try {
       const data = JSON.parse(rawResp);
       if (typeof data.text === 'string' && data.text.trim()) {
-        const {correctedText, corrections} = correctMedicalText(data.text, {dept});
-        if (corrections.length) {
-          data.rawText = data.rawText || data.text;
+        const origText = data.text;
+        const {correctedText, corrections} = correctMedicalText(origText, {dept});
+        if (corrections.length || correctedText !== origText) {
+          data.rawText = data.rawText || normalizeEnglishCase(origText);
           data.text = correctedText;
           data.corrections = [...(Array.isArray(data.corrections) ? data.corrections : []), ...corrections];
         }
