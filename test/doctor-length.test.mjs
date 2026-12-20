@@ -17,7 +17,8 @@ function mockModel() {
       const body = JSON.parse(raw);
       state.bodies.push(body);
       let content;
-      if (body.max_tokens === 200) content = '{"order":[0,1,2]}';
+      if (body.messages[0]?.content.includes('鉴别诊断教学过程审核员')) content = '{"allowed":true}';
+      else if (body.messages.length === 1 || body.messages[0]?.content.includes('临床问诊教学设计专家')) content = '{"order":[0,1,2]}';
       else if (state.doctorCalls++ === 0) content = LONG_REPLY;
       else content = SHORT_REPLY;
       res.writeHead(200, {'Content-Type': 'application/json'});
@@ -36,7 +37,9 @@ function mockShort() {
     req.on('end', () => {
       const body = JSON.parse(raw);
       state.bodies.push(body);
-      const content = body.max_tokens === 200 ? '{"order":[0,1,2]}' : SHORT_REPLY;
+      const content = body.messages[0]?.content.includes('鉴别诊断教学过程审核员')
+        ? '{"allowed":true}'
+        : body.messages.length === 1 || body.messages[0]?.content.includes('临床问诊教学设计专家') ? '{"order":[0,1,2]}' : SHORT_REPLY;
       res.writeHead(200, {'Content-Type': 'application/json'});
       res.end(JSON.stringify({choices: [{message: {content}, finish_reason: 'stop'}]}));
     });

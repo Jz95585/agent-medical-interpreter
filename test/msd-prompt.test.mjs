@@ -9,9 +9,13 @@ function mockModel() {
     let raw = '';
     req.on('data', c => { raw += c; });
     req.on('end', () => {
-      state.bodies.push(JSON.parse(raw));
+      const body = JSON.parse(raw);
+      state.bodies.push(body);
+      const content = body.messages?.[0]?.content.includes('鉴别诊断教学过程审核员')
+        ? '{"allowed":true}'
+        : '您好，请问您哪里不舒服？';
       res.writeHead(200, {'Content-Type': 'application/json'});
-      res.end(JSON.stringify({choices: [{message: {content: '您好，请问您哪里不舒服？'}, finish_reason: 'stop'}]}));
+      res.end(JSON.stringify({choices: [{message: {content}, finish_reason: 'stop'}]}));
     });
   });
   return new Promise(resolve => srv.listen(0, '127.0.0.1', () => resolve({srv, state, port: srv.address().port})));
@@ -34,8 +38,8 @@ async function run(disease) {
     const env = {AMI_BASE_URL: `http://127.0.0.1:${port}/v1`, AMI_API_KEY: 't'};
     const state = makeState(disease);
     await doctorTurn(env, state, undefined);
-    // doctor 请求带 system+user 两条消息；rerank 精排请求只有 user 一条（若触发）
-    const docReq = mock.bodies.find(b => b.messages.length === 2) || mock.bodies[0];
+    // 医生请求的用户消息含对话引导；精排与鉴别清单请求不含该标记
+    const docReq = mock.bodies.find(b => b.messages.length === 2 && b.messages[1]?.content.includes('你和'));
     return {system: docReq.messages[0].content, user: docReq.messages[1].content, state};
   } finally {
     srv.close();

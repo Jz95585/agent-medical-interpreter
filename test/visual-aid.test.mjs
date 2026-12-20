@@ -25,6 +25,8 @@ test('模式1 自动演练 SSE：医生提及解剖/影像知识点时实时推�
             personality: '温和', health_literacy: '一般',
             disease_info: {disease_type: '肾结石', symptoms: ['腰痛', '血尿'], medical_history: '无既往史'},
           });
+        } else if (sys.includes('鉴别诊断教学过程审核员')) {
+          reply = JSON.stringify({allowed: true});
         } else if (usr.includes('是否应该终止') || sys.includes('管理者')) {
           reply = docCall >= 2 ? 'TERMINATE' : 'CONTINUE';
         } else if (usr.includes('诊断和治疗方案') || usr.includes('sufficient')) {
@@ -83,7 +85,7 @@ test('模式1 自动演练 SSE：医生提及解剖/影像知识点时实时推�
     .filter(Boolean);
 
   const visualEvents = events.filter(e => e.type === 'visual_aid');
-  assert.ok(visualEvents.length >= 1, '医生提及肾与输尿管造影时应实时推送 visual_aid SSE 事件');
+  assert.ok(visualEvents.length >= 1, `医生提及肾与输尿管造影时应实时推送 visual_aid SSE 事件：${JSON.stringify(events.filter(e => e.type === 'error' || e.type === 'message' || e.type === 'done'))}`);
   const allIds = visualEvents.flatMap(e => e.images.map(im => im.id));
   assert.equal(allIds.length, new Set(allIds).size, '同一场对话内不得重复推送同一张教材配图');
   const firstImg = visualEvents[0].images[0];

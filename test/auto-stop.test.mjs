@@ -63,6 +63,39 @@ test('用户中止自动演练：协作式收尾并产出部分报告与存档',
   if (done.saved) fs.rmSync(path.join(root, 'output', done.saved), {force: true});
 });
 
+test('患者人设尚未生成时中止也产出空病历、报告与存档', async t => {
+  const mock = await slowModel();
+  const s = await startServer({DRY_RUN: '0', AMI_API_KEY: 'test', AMI_BASE_URL: `http://127.0.0.1:${mock.port}/v1`});
+  t.after(() => { s.stop(); mock.srv.close(); });
+  const runId = 'stop-before-patient-info';
+  const resp = await fetch(s.base + '/api/auto', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({runId, scenario: 'consult', maxRounds: 5, params: {disease: '肾结石', country: '美国', language: '英文'}}),
+  });
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  const first = await reader.read();
+  const firstText = decoder.decode(first.value, {stream: true});
+  assert.match(firstText, /生成患者人设/);
+  const stop = await fetch(s.base + '/api/auto/stop', {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({runId}),
+  });
+  assert.equal(stop.status, 200);
+  let text = firstText;
+  while (true) {
+    const chunk = await reader.read();
+    if (chunk.done) break;
+    text += decoder.decode(chunk.value, {stream: true});
+  }
+  const events = parseSse(text);
+  const done = events.find(e => e.type === 'done');
+  assert.ok(done, '人设阶段中止也必须下发 done');
+  assert.equal(done.stopped, 'user_abort');
+  assert.equal(done.medicalRecord.allergies, '未提及');
+  assert.ok(done.saved);
+  fs.rmSync(path.join(root, 'output', done.saved), {force: true});
+});
+
 test('对不存在的中止请求返回 404', async t => {
   const mock = await slowModel();
   const s = await startServer({DRY_RUN: '0', AMI_API_KEY: 'test', AMI_BASE_URL: `http://127.0.0.1:${mock.port}/v1`});

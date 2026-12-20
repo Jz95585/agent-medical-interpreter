@@ -32,6 +32,7 @@
       <button class="modeTab" data-mode="drill">模式3 · 我扮演译员</button>
       <button class="modeTab" data-mode="library">剧本研练 · 标准剧本库</button>
       <button class="modeTab" data-mode="copilot">现场辅助 · Copilot</button>
+      <button class="modeTab" data-mode="history">历史记录 · 本地复盘</button>
     </div>
 
     <label class="field">场景
@@ -157,7 +158,7 @@
   <section class="stage chatStage">
     <div id="libraryView" hidden>
       <div class="libBar">
-        <select id="libScope"><option value="all">全部来源</option><option value="standard">标准剧本（正文本）</option><option value="favorites">用户收藏池</option></select>
+        <select id="libScope"><option value="all">全部来源</option><option value="standard">标准剧本（正文本）</option><option value="favorites">用户收藏池</option><option value="quality">优质剧本（收藏≥3次）</option></select>
         <select id="libKind"><option value="">正负样本不限</option><option value="positive">正样本</option><option value="negative">负样本（对照）</option></select>
         <input id="libDept" placeholder="按科室筛选（可留空）">
         <button id="libRefresh" class="ghost">筛选刷新</button>
@@ -166,6 +167,16 @@
       </div>
       <div id="libList" class="libList"></div>
       <div id="libDetail" class="libDetail" hidden></div>
+    </div>
+    <div id="historyView" hidden>
+      <div class="libBar">
+        <strong>本机最近演练</strong>
+        <button id="historyRefresh" class="ghost">刷新</button>
+        <button id="historyBack" class="ghost" hidden>← 返回列表</button>
+      </div>
+      <p class="desc">读取本机 output 中的演练存档，可回看对话、病历并重新合成朗读；不会额外保存患者对话副本。</p>
+      <div id="historyList" class="libList"></div>
+      <div id="historyDetail" class="libDetail" hidden></div>
     </div>
     <div id="copilotView" class="copilotView" hidden>
       <div class="copilotHead">
@@ -287,6 +298,7 @@
         <p id="rescoreStatus" class="status"></p>
         <div id="reportTotal" class="reportTotal"></div>
         <div id="feedbackBox" class="feedbackBox" hidden></div>
+        <div id="medicalRecordBox" class="medicalRecordBox" hidden></div>
         <div id="reportDims"></div>
         <div id="humanBox" hidden>
           <h4>人工评分（1-5 分，可留空跳过）</h4>

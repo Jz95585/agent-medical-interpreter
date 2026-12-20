@@ -3,6 +3,7 @@
 // 标题 → 演练设定（含患者小传）→ 剧本正文（说话人：台词）→ 口译评估记录 → 演练报告 → 剧本讲解
 import {getScenario} from './scenarios.mjs';
 import {apaReference, apaReferenceParts, apaInText, apaMetaNote, sortReferences, dedupeReferences} from './apa.mjs';
+import {medicalRecordRows} from './medical-record.mjs';
 
 // ─── CRC32 ───
 const CRC_TABLE = (() => {
@@ -379,6 +380,14 @@ function buildScriptDocx(record) {
       if (note) ps.push(para([{text: note, size: 18, color: '808080'}], {after: 20}));
     });
     ps.push(para([{text: '说明：参考文献遵循 APA 第 7 版格式规范自动生成；网页与在线标准资料附有可点击跳转的真实原始链接，教材类文献标明版次、页码及出版信息。', size: 18, color: '808080'}], {before: 60}));
+  }
+
+  if (record.medicalRecord) {
+    ps.push(para([{text: '七、门诊病历（教学演练）', bold: true, size: 28}], {before: 200}));
+    for (const row of medicalRecordRows(record.medicalRecord)) {
+      ps.push(para([{text: `${row.label}：`, bold: true, size: 21}, {text: row.value, size: 21}], {after: 40}));
+    }
+    ps.push(para([{text: record.medicalRecord.disclaimer || '教学演练自动生成，不构成真实医疗记录。', size: 18, color: '808080'}], {before: 60}));
   }
 
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

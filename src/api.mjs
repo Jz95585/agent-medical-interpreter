@@ -19,6 +19,9 @@ import {DOCTOR_STYLES, DOCTOR_TAGS, SP_PRESETS} from './personas.mjs';
 import {listScenarios, getScenario} from './scenarios.mjs';
 import {listPersonas, allDims, getPersona, getStore, savePersona, resetStore, isLocked, setLocked} from './rubric.mjs';
 import {buildScriptDocx} from './docx.mjs';
+import {generateMedicalRecord} from './medical-record.mjs';
+import {buildDifferentialPlan} from './differential.mjs';
+import {listHistory, readHistory} from './history.mjs';
 import * as audio from './audio.mjs';
 import {COUNTRIES, LANGUAGES, RELIGIONS, DIETS, TABOOS, PERSONALITIES, LITERACIES, GENDERS, DEPARTMENTS, DOCTOR_LANGUAGES, DISEASE_EXAMPLES, PRESET_PATIENTS, DISEASE_DEPARTMENT, findDepartment} from './pools.mjs';
 
@@ -129,9 +132,17 @@ async function persist(kind, state, extra = {}) {
   const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'output');
   fs.mkdirSync(dir, {recursive: true});
   const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-  const file = path.join(dir, `${state.settings.scenario}_${state.settings.interpreterType}_${kind}_${ts}.json`);
-  fs.writeFileSync(file, JSON.stringify(recordOf(state, extra), null, 2), 'utf8');
-  return path.basename(file);
+  const base = `${state.settings.scenario}_${state.settings.interpreterType}_${kind}_${ts}`;
+  const content = JSON.stringify(recordOf(state, extra), null, 2);
+  for (let suffix = 0; ; suffix++) {
+    const file = path.join(dir, `${base}${suffix ? `_${suffix}` : ''}.json`);
+    try {
+      fs.writeFileSync(file, content, {encoding: 'utf8', flag: 'wx'});
+      return path.basename(file);
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+    }
+  }
 }
 
 // 自定义系统提示词白名单：只保留五个智能体字段，截断长度防止异常输入
@@ -205,6 +216,7 @@ function recordOf(state, extra = {}) {
     ],
     consumerPlain: state.consumerPlain || '',
     teaching: state.teaching || null,
+    medicalRecord: state.medicalRecord || null,
     sqlQueries: state.sqlQueries,
     boundaryFlags: state.boundaryFlags || [],
     turnState: state.tracker ? state.tracker.summary() : null, // 话轮源语/目标语状态追踪与质检台账
@@ -549,14 +561,15 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
   }
 
   const report = scoreReport(state);
-  if (!failure) state.teaching = await genTeaching(env, state, signal);
+  if (!failure && state.patientInfo) state.teaching = await genTeaching(env, state, signal);
+  state.medicalRecord = await generateMedicalRecord(env, state, signal);
   const file = await persist('auto', state, {stopped, report, error: failure ? failure.message : undefined}).catch(() => null);
   // 闭环自学习：本场低分归因入库（只收模式1 AI 生成的低分；模式3 学生译文不进教训库）
   try { recordLessons(env, state); } catch { /* 教训记录失败不影响收尾 */ }
   const exportId = archiveRecord('auto', state, {stopped, report});
   autoRuns.delete(runId);
   if (failure) send({type: 'error', error: failure.message || '执行失败'});
-  send({type: 'done', stopped: stopped || 'max_rounds', rounds: state.round, report, saved: file, exportId, error: failure ? failure.message : undefined});
+  send({type: 'done', stopped: stopped || 'max_rounds', rounds: state.round, report, medicalRecord: state.medicalRecord, saved: file, exportId, error: failure ? failure.message : undefined});
 }
 
 // ─── 模式3：用户扮演译员 ───
@@ -625,6 +638,16 @@ async function drillStart(env, body) {
   });
 }
 
+async function drillCanEnd(env, state) {
+  const check = await diagnosisReady(env, state, undefined);
+  if (check.sufficient) {
+    state.terminationBlocked = '';
+    return true;
+  }
+  state.terminationBlocked = check.reason || '诊断或治疗方案尚未完成';
+  return false;
+}
+
 async function drillStep(env, body) {
   const sess = sessions.get(body.sessionId);
   if (!sess) throw err('会话不存在或已过期，请重新开始演练。', 404);
@@ -677,7 +700,7 @@ async function drillStep(env, body) {
     if (sess.phase === 'main') {
       state.intakeDone = true;
       const doctor = await doctorTurn(env, state, undefined);
-      if (doctor.terminated) {
+      if (doctor.terminated && await drillCanEnd(env, state)) {
         state.done = true;
         result.finished = {reason: 'doctor_terminate', text: doctor.content};
       } else {
@@ -703,7 +726,7 @@ async function drillStep(env, body) {
     if (pending.target === 'to_patient') {
       // 译文交给患者 → 患者回应
       const patient = await patientTurn(env, state, undefined);
-      if (patient.terminated) {
+      if (patient.terminated && await drillCanEnd(env, state)) {
         state.done = true;
         result.finished = {reason: 'patient_terminate', text: patient.content};
       } else {
@@ -713,7 +736,7 @@ async function drillStep(env, body) {
     } else {
       // 译文交给医生 → 医生回应
       const doctor = await doctorTurn(env, state, undefined);
-      if (doctor.terminated) {
+      if (doctor.terminated && await drillCanEnd(env, state)) {
         state.done = true;
         result.finished = {reason: 'doctor_terminate', text: doctor.content};
       } else {
@@ -740,6 +763,7 @@ async function drillStep(env, body) {
     result.feedback = fin.feedback;
     result.pairs = fin.pairs;
     result.report = fin.report;
+    result.medicalRecord = fin.medicalRecord;
     result.saved = fin.saved;
     result.exportId = fin.exportId;
     sessions.delete(body.sessionId);
@@ -754,11 +778,12 @@ async function finalizeDrill(env, state, sess, extra = {}) {
   state.pairs = buildPairs(state);
   state.round = Math.ceil(sess.half / 2);
   state.teaching = await genTeaching(env, state, undefined);
+  state.medicalRecord = await generateMedicalRecord(env, state, undefined);
   const feedback = await genPersonalFeedback(env, state, undefined).catch(() => null); // #3：逐句参考译文 + 个性化提升方案
   const report = scoreReport(state);
   const saved = await persist('drill', state, {report, pairs: state.pairs, ...extra}).catch(() => null);
   const exportId = archiveRecord('drill', state, {report, pairs: state.pairs});
-  return {report, feedback, pairs: state.pairs, saved, exportId};
+  return {report, feedback, pairs: state.pairs, medicalRecord: state.medicalRecord, saved, exportId};
 }
 
 // 用户中止模式3：随时终止并产出部分报告（复盘用）
@@ -824,6 +849,9 @@ async function m2Start(env, body) {
   const state = makeState(settings);
   state.doctor = {name: '用户（医生）', roleLabel: '医生', specialization: (settings.params && settings.params.department) || '泌尿外科'};
   state.patientInfo = await makePatientInfo(env, {scenario: settings.scenario, params: settings.params}, undefined);
+  if (settings.scenario === 'consult') {
+    state.differentialPlan = await buildDifferentialPlan(env, state.patientInfo.disease_info.disease_type, [], undefined);
+  }
   const pl = state.patientInfo.language;
   settings.doctorLanguage = pl; // 模式2中医生直接使用患者语言沟通
   const sc = getScenario(settings.scenario);
@@ -857,7 +885,13 @@ async function m2Turn(env, body) {
   const result = {score, half: sess.half};
 
   const patient = await patientTurn(env, state, undefined);
-  if (patient.terminated) {
+  let patientCanEnd = patient.terminated;
+  if (patientCanEnd) {
+    const check = await diagnosisReady(env, state, undefined);
+    patientCanEnd = check.sufficient;
+    state.terminationBlocked = check.sufficient ? '' : (check.reason || '诊断或治疗方案尚未完成');
+  }
+  if (patientCanEnd) {
     state.done = true;
     result.finished = {reason: 'patient_terminate', text: patient.content};
   } else {
@@ -874,9 +908,11 @@ async function m2Turn(env, body) {
   if (state.done) {
     state.round = sess.half;
     state.teaching = await genTeaching(env, state, undefined);
+    state.medicalRecord = await generateMedicalRecord(env, state, undefined);
     result.feedback = await genDoctorFeedback(env, state, undefined).catch(() => null);
     result.utterances = m2Utterances(state);
     result.report = scoreReport(state);
+    result.medicalRecord = state.medicalRecord;
     result.saved = await persist('m2', state, {report: result.report}).catch(() => null);
     result.exportId = archiveRecord('m2', state, {report: result.report});
     sessions.delete(body.sessionId);
@@ -908,12 +944,13 @@ async function m2Finish(env, body) {
   state.done = true;
   state.round = sess.half;
   state.teaching = await genTeaching(env, state, undefined);
+  state.medicalRecord = await generateMedicalRecord(env, state, undefined);
   const feedback = await genDoctorFeedback(env, state, undefined).catch(() => null);
   const report = scoreReport(state);
   const saved = await persist('m2', state, {report}).catch(() => null);
   const exportId = archiveRecord('m2', state, {report});
   sessions.delete(body.sessionId);
-  return json({ok: true, report, feedback, utterances: m2Utterances(state), saved, exportId});
+  return json({ok: true, report, feedback, utterances: m2Utterances(state), medicalRecord: state.medicalRecord, saved, exportId});
 }
 
 // ─── 路由入口 ───
@@ -1349,6 +1386,27 @@ async function route(request, env) {
   if (routeName === 'POST /api/m2/finish') {
     const body = await request.json().catch(() => ({}));
     return m2Finish(env, body);
+  }
+
+  if (routeName === 'GET /api/history') {
+    return json({items: listHistory()});
+  }
+
+  if (routeName.startsWith('GET /api/history/')) {
+    const parts = url.pathname.split('/');
+    const id = decodeURIComponent(parts[3] || '');
+    const record = await readHistory(id);
+    if (parts[4] === 'export') {
+      const buf = buildScriptDocx(record);
+      return new Response(new Uint8Array(buf), {
+        headers: {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'Content-Disposition': 'attachment; filename="AMI_history.docx"',
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+    return json({record});
   }
 
   if (routeName.startsWith('GET /api/export/')) {

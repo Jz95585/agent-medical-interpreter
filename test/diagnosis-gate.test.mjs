@@ -25,7 +25,7 @@ function mockModel() {
       const body = JSON.parse(raw);
       const text = (body.messages || []).map(m => m.content).join('\n');
       let content = 'ok';
-      if (body.max_tokens === 200) content = '{"order":[0,1,2]}';
+      if (body.max_tokens === 200 && text.includes('候选条目')) content = '{"order":[0,1,2]}';
       else if (text.includes('你的任务是根据选定的疾病类型')) content = JSON.stringify({symptoms: ['发热'], medical_history: '无'});
       else if (text.includes('请完成诊前接入')) content = 'Hello, I am your medical interpreter today. May I confirm your name and date of birth? Have you used a medical interpreter before?';
       else if (text.includes('口译员刚向你问好')) content = 'Yes, I have worked with a medical interpreter before. My name is Emily.';
@@ -34,7 +34,9 @@ function mockModel() {
         content = state.diagCalls === 1
           ? JSON.stringify({diagnosis: '', treatment: '', sufficient: false, reason: '医生尚未给出明确诊断'})
           : JSON.stringify({diagnosis: '甲型流感', treatment: '休息、对症退热', sufficient: true, reason: ''});
-      } else if (text.includes('医疗多智能体对话管理者')) content = 'TERMINATE';
+      } else if (text.includes('临床问诊教学设计专家')) content = JSON.stringify({aliases: [], items: Array.from({length: 6}, (_, i) => ({goal: `排查项${i}`, question: `问题${i}？`, kind: i < 3 ? 'support' : 'exclude'}))});
+      else if (text.includes('鉴别诊断教学过程审核员')) content = '{"allowed":true,"reason":""}';
+      else if (text.includes('医疗多智能体对话管理者')) content = 'TERMINATE';
       else if (text.includes('请你根据下列原话及口译译文')) content = JUDGE;
       else if (text.includes('产出讲解材料')) content = TEACHING;
       else if (text.includes('继续以患者的身份')) content = 'I feel better now. Thank you, doctor.';
@@ -76,7 +78,7 @@ test('管理者想终止但诊断未完成时继续演练，第二次通过后�
   const done = events.find(e => e.type === 'done');
 
   assert.ok(done, '应正常结束');
-  assert.equal(done.stopped, 'manager', '诊断达标后由管理者终止');
+  assert.equal(done.stopped, 'manager', done.error || '诊断达标后由管理者终止');
   assert.ok(done.rounds >= 2, '第一次终止被拦下后应继续至少一轮');
   assert.equal(mock.state.diagCalls, 2, '诊断审核应被调用两次');
   assert.ok(events.some(e => e.type === 'status' && /暂不能结束/.test(e.label)), '应提示终止被拦截');

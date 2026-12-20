@@ -32,6 +32,7 @@ const state = {
   visualModalIdx: 0,  // 大图共享灯箱当前索引
   askMode: 'qa',      // 右栏 AI 助手模式：qa（演练答疑）| assess（患者隐私预评估）
   ttsProfile: {patientGender: '', patientCountry: ''}, // 当前演练锁定的真实患者性别与国籍（防止随机人设音色/口音错乱）
+  medicalRecord: null, // 演练结束后由问诊对话抽取的教学门诊病历
 };
 
 // ─── 初始化 ───
@@ -178,13 +179,15 @@ async function init() {
       $('#roundsField').style.display = state.mode === 'auto' ? '' : 'none';
       $('#scoringField').style.display = state.mode === 'drill' ? '' : 'none';
       // 剧本研练 / 现场辅助 Copilot 模式：隐藏常规对话流与开始按钮
-      const isSpecial = state.mode === 'library' || state.mode === 'copilot';
+      const isSpecial = state.mode === 'library' || state.mode === 'copilot' || state.mode === 'history';
       setChatFlow(!isSpecial);
       $('#libraryView').hidden = state.mode !== 'library';
       $('#copilotView').hidden = state.mode !== 'copilot';
+      $('#historyView').hidden = state.mode !== 'history';
       $('#startBtn').hidden = isSpecial;
       if (state.mode === 'library') { loadScriptList(); return; }
       if (state.mode === 'copilot') { refreshCopilotBrief(); return; }
+      if (state.mode === 'history') { resetStage(); stopSpeakAll(); loadHistory(); return; }
       resetStage();
     };
   });
@@ -201,6 +204,8 @@ async function init() {
     };
   });
   $('#copilotBriefBtn').onclick = () => refreshCopilotBrief();
+  $('#historyRefresh').onclick = () => loadHistory();
+  $('#historyBack').onclick = () => loadHistory();
   $('#copilotScanBtn').onclick = () => scanCopilotSubtitle();
   $('#copilotMicBtn').onclick = () => toggleCopilotMic();
   $('#copilotSubInput').addEventListener('keydown', e => {
@@ -564,6 +569,7 @@ function clearCols() {
   if ($('#visualAidStrip')) $('#visualAidStrip').innerHTML = '';
   updateVisualBrowseBadge();
   state.aiTotals = [];
+  state.medicalRecord = null;
   state.lastPairs = null;
   state.sessionId = null;
   const cur = state.config?.scenarios.find(x => x.id === $('#scenario').value);
@@ -708,10 +714,12 @@ function unlockAudio() {
 }
 
 let speakToken = 0, speakAudio = null, speakAudioUrl = '', speakAbort = null;
+let cancelSpeakPlayback = null;
 let speakQueueGen = 0; // 自动播放代数；手动播放/清场/关闭开关时递增，立即作废所有挂起与预取任务
 const ttsPendingQueue = []; // 待播队列：{gen, text, lang, role, gender, country, abort, fetchPromise, resolvedUrl}
 let ttsPrefetchActive = 0;
 let ttsLoopRunning = false;
+let ttsActiveItem = null;
 const MAX_TTS_PREFETCH = 2; // 最多同时预取 2 句，消除句间等待且避免触发并发限流
 
 function revokeSpeakUrl(url) {
@@ -722,6 +730,9 @@ function revokeSpeakUrl(url) {
 // 停止当前所有朗读并清理预取队列
 function stopSpeakAll() {
   if (speakAbort) { try { speakAbort.abort(); } catch {} speakAbort = null; }
+  if (ttsActiveItem?.abort) { try { ttsActiveItem.abort.abort(); } catch {} }
+  ttsActiveItem = null;
+  if (cancelSpeakPlayback) cancelSpeakPlayback();
   if (speakAudio) {
     try { speakAudio.onended = null; speakAudio.onerror = null; speakAudio.pause(); } catch {}
     speakAudio = null;
@@ -750,6 +761,7 @@ async function fetchTtsAudioUrl({text, lang, role, gender, country}, signal) {
 function playBlobUrl(url, token) {
   return new Promise(resolve => {
     if (token !== speakToken || !url) { revokeSpeakUrl(url); resolve(); return; }
+    if (cancelSpeakPlayback) cancelSpeakPlayback();
     if (speakAudio) {
       try { speakAudio.onended = null; speakAudio.onerror = null; speakAudio.pause(); } catch {}
     }
@@ -757,11 +769,22 @@ function playBlobUrl(url, token) {
     const audio = new Audio(url);
     speakAudio = audio;
     speakAudioUrl = url;
+    let settled = false;
     const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (cancelSpeakPlayback === cancel) cancelSpeakPlayback = null;
       if (speakAudio === audio) { speakAudio = null; speakAudioUrl = ''; }
       revokeSpeakUrl(url);
       resolve();
     };
+    const cancel = () => {
+      audio.onended = null;
+      audio.onerror = null;
+      try { audio.pause(); } catch {}
+      finish();
+    };
+    cancelSpeakPlayback = cancel;
     audio.onended = finish;
     audio.onerror = finish;
     audio.play().catch(err => {
@@ -805,11 +828,12 @@ async function runTtsQueueLoop() {
     while (ttsPendingQueue.length) {
       pumpTtsPrefetch();
       const item = ttsPendingQueue.shift();
-      if (!item || !state.autoSpeak || item.gen !== speakQueueGen) {
+      if (!item || (!state.autoSpeak && !item.manual) || item.gen !== speakQueueGen) {
         if (item?.abort) { try { item.abort.abort(); } catch {} }
         if (item?.resolvedUrl) revokeSpeakUrl(item.resolvedUrl);
         continue;
       }
+      ttsActiveItem = item;
       if (!item.fetchPromise) {
         item.abort = new AbortController();
         item.fetchPromise = fetchTtsAudioUrl(item, item.abort.signal).catch(e => {
@@ -820,8 +844,9 @@ async function runTtsQueueLoop() {
       // 立刻触发下一句预取，与当前句的等待/播放完全重叠
       pumpTtsPrefetch();
       const url = await item.fetchPromise;
+      if (ttsActiveItem === item) ttsActiveItem = null;
       item.resolvedUrl = '';
-      if (!url || !state.autoSpeak || item.gen !== speakQueueGen) {
+      if (!url || (!state.autoSpeak && !item.manual) || item.gen !== speakQueueGen) {
         revokeSpeakUrl(url);
         continue;
       }
@@ -834,9 +859,10 @@ async function runTtsQueueLoop() {
 }
 
 // 自动播放入队：立刻开始后台预取，按序无缝播放
-function enqueueSpeak(text, lang, role, gender, country) {
+function enqueueSpeak(text, lang, role, gender, country, manual = false) {
   ttsPendingQueue.push({
     gen: speakQueueGen,
+    manual,
     text,
     lang,
     role,
@@ -860,6 +886,7 @@ function shouldAutoRead(role) {
 
 // 立即朗读（手动点击 🔊 或试听按钮），直连服务端全神经语音，绝不回退浏览器机械合成
 async function speak(text, lang, role = 'doctor', gender = '', country = '') {
+  speakQueueGen++;
   stopSpeakAll();
   speakToken++;
   const token = speakToken;
@@ -1014,6 +1041,7 @@ function handleAutoEvent(ev) {
         const who = ev.stopped === 'doctor' ? roleLabel() : ev.stopped === 'patient' ? '患者' : ev.stopped === 'interpreter' ? '译员' : ev.stopped === 'manager' ? '管理者' : '';
         setStatus(`演练结束（${who ? who + '终止' : '达到最大轮数'}，共 ${ev.rounds} 轮${ev.saved ? '，已存档 ' + ev.saved : ''}）`);
       }
+      state.medicalRecord = ev.medicalRecord || null;
       renderReport(ev.report);
       showExport(ev.exportId);
       $('#startBtn').disabled = false;
@@ -1094,6 +1122,7 @@ async function submitTranslation() {
       const who = data.finished.reason === 'patient_terminate' ? '患者' : data.finished.reason === 'doctor_terminate' ? '医生' : '达到轮数上限';
       setStatus(`演练结束：${who}终止了对话。`);
       state.lastPairs = data.pairs || [];
+      state.medicalRecord = data.medicalRecord || null;
       renderReport(data.report);
       renderFeedback(data.feedback, state.lastPairs, 'drill');
       showExport(data.exportId);
@@ -1209,10 +1238,37 @@ function renderFeedback(fb, pairs, kind = 'drill') {
   box.hidden = false;
 }
 
+function renderMedicalRecord(record) {
+  const box = $('#medicalRecordBox');
+  box.replaceChildren();
+  if (!record) { box.hidden = true; return; }
+  const title = document.createElement('h4');
+  title.textContent = '门诊病历（教学演练）';
+  box.appendChild(title);
+  const rows = [
+    ['主诉', record.chiefComplaint], ['现病史', record.presentIllness],
+    ['既往史', record.pastHistory], ['过敏史', record.allergies],
+    ['初步诊断', record.diagnosis], ['处理与医嘱', record.treatment], ['补充说明', record.additionalNotes],
+  ];
+  for (const [label, value] of rows) {
+    const p = document.createElement('p');
+    const b = document.createElement('b');
+    b.textContent = `${label}：`;
+    p.append(b, document.createTextNode(value || '未提及'));
+    box.appendChild(p);
+  }
+  const note = document.createElement('p');
+  note.className = 'desc';
+  note.textContent = record.disclaimer || '教学演练自动生成，不构成真实医疗记录。';
+  box.appendChild(note);
+  box.hidden = false;
+}
+
 function renderReport(report) {
   if (!report) return;
   $('#report').hidden = false;
   $('#feedbackBox').hidden = true;
+  renderMedicalRecord(state.medicalRecord);
   $('#exportRow').innerHTML = '';
   if (report.totalAvg == null) {
     // 人工评分模式：无 AI 逐维数据
@@ -1514,6 +1570,7 @@ async function submitM2() {
       const who = data.finished.reason === 'patient_terminate' ? '患者终止' : '达到句数上限';
       setStatus(`演练结束（${who}）`);
       state.lastPairs = data.utterances || [];
+      state.medicalRecord = data.medicalRecord || null;
       renderReport(data.report);
       renderFeedback(data.feedback, state.lastPairs, 'm2');
       showExport(data.exportId);
@@ -1564,6 +1621,7 @@ async function finishM2() {
     if (!resp.ok) { const m = friendlyError(data.error || ('HTTP ' + resp.status)); setStatus('出错：' + m); showAlert('出错：' + m); return; }
     setStatus('演练结束（你主动结束）。');
     state.lastPairs = data.utterances || [];
+    state.medicalRecord = data.medicalRecord || null;
     renderReport(data.report);
     renderFeedback(data.feedback, state.lastPairs, 'm2');
     showExport(data.exportId);
@@ -2749,6 +2807,84 @@ function libFilters() {
   return q;
 }
 
+// ─── 历史记录：本机 output 存档只读复盘，语音按需重新合成 ───
+async function loadHistory() {
+  const list = $('#historyList');
+  list.innerHTML = '<p class="empty">正在读取本机演练存档…</p>';
+  $('#historyDetail').hidden = true;
+  $('#historyBack').hidden = true;
+  list.hidden = false;
+  try {
+    const resp = await fetch('/api/history');
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+    list.innerHTML = data.items.length ? data.items.map(item => `
+      <button class="libCard" data-history-id="${esc(item.id)}">
+        <b>${esc(item.disease || item.scenario || '演练记录')}</b>
+        <span>${esc(item.patientName)} · ${esc(item.department || '未标科室')} · ${item.rounds} 轮</span>
+        <span>${esc(new Date(item.finishedAt).toLocaleString('zh-CN'))}${item.overall != null ? ` · AI ${item.overall}/100` : ''}${item.hasMedicalRecord ? ' · 含病历' : ''}</span>
+      </button>`).join('') : '<p class="empty">暂无存档。完成或中止一场演练后会自动出现在这里。</p>';
+    list.querySelectorAll('[data-history-id]').forEach(btn => { btn.onclick = () => openHistory(btn.dataset.historyId); });
+  } catch (e) {
+    list.innerHTML = `<p class="empty">历史记录读取失败：${esc(e.message)}</p>`;
+  }
+}
+
+function historySpeechInfo(record, entry) {
+  const doctorLang = record.settings?.doctorLanguage || '中文';
+  const patientLang = record.patientInfo?.language || '英文';
+  if (entry.role === 'patient') return {lang: patientLang, role: 'patient', gender: record.patientInfo?.gender || '', country: record.patientInfo?.country || ''};
+  if (entry.role === 'interpreter') return {lang: entry.dir === 'to_patient' ? patientLang : doctorLang, role: 'interpreter'};
+  return {lang: doctorLang, role: entry.role === 'receptionist' ? 'receptionist' : 'doctor'};
+}
+
+async function openHistory(id) {
+  const detail = $('#historyDetail');
+  detail.hidden = false;
+  detail.innerHTML = '<p class="empty">正在读取存档…</p>';
+  $('#historyList').hidden = true;
+  $('#historyBack').hidden = false;
+  try {
+    const resp = await fetch('/api/history/' + encodeURIComponent(id));
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
+    const record = data.record;
+    const logs = record.log.filter(e => e.content);
+    const names = {doctor: record.doctor?.name || '医生', patient: record.patientInfo?.name || '患者', interpreter: record.interpreter?.name || '译员', receptionist: '前台护士'};
+    const medical = record.medicalRecord ? `<h4>门诊病历</h4>${[
+      ['主诉', 'chiefComplaint'], ['现病史', 'presentIllness'], ['既往史', 'pastHistory'], ['过敏史', 'allergies'],
+      ['初步诊断', 'diagnosis'], ['处理与医嘱', 'treatment'], ['补充说明', 'additionalNotes'],
+    ].map(([label, key]) => `<p><b>${label}：</b>${esc(record.medicalRecord[key] || '未提及')}</p>`).join('')}<p class="desc">${esc(record.medicalRecord.disclaimer || '教学演练自动生成，不构成真实医疗记录。')}</p>` : '';
+    detail.innerHTML = `
+      <h3>${esc(record.patientInfo?.disease_info?.disease_type || '演练记录')} · ${esc(record.patientInfo?.name || '未知患者')}</h3>
+      <div class="inputRow">
+        <button id="historyReplay" class="primary" type="button">🔊 重新朗读全场</button>
+        <a class="ghost" href="/api/history/${encodeURIComponent(id)}/export" download>重新下载 Word</a>
+      </div>
+      <p class="desc">原始音频不保存，朗读为按原角色音色重新合成。</p>
+      ${medical}
+      <h4>对话原文</h4>
+      ${logs.map((e, i) => `<div class="historyLine"><p><b>${esc(names[e.role] || e.role)}：</b>${esc(e.content)}</p><button class="ghost historySpeak" data-index="${i}" type="button">朗读</button></div>`).join('')}`;
+    $('#historyReplay').onclick = () => {
+      speakQueueGen++;
+      stopSpeakAll();
+      for (const e of logs) {
+        const info = historySpeechInfo(record, e);
+        enqueueSpeak(e.content, info.lang, info.role, info.gender, info.country, true);
+      }
+    };
+    detail.querySelectorAll('.historySpeak').forEach(btn => {
+      btn.onclick = () => {
+        const e = logs[Number(btn.dataset.index)];
+        const info = historySpeechInfo(record, e);
+        speak(e.content, info.lang, info.role, info.gender, info.country);
+      };
+    });
+  } catch (e) {
+    detail.innerHTML = `<p class="empty">存档读取失败：${esc(e.message)}</p>`;
+  }
+}
+
 async function loadScriptList() {
   const list = $('#libList');
   list.innerHTML = '<p class="empty">加载中…</p>';
@@ -2763,7 +2899,7 @@ async function loadScriptList() {
     list.innerHTML = data.scripts.map(s => `
       <div class="libCard" data-id="${encodeURIComponent(s.id)}">
         <div class="libTitle">${s.title}</div>
-        <div class="libMeta">${s.scope === 'favorite' ? '⭐ 用户收藏' : '📚 标准剧本'}${s.dept ? ' · ' + s.dept : ''} · ${s.kind === 'negative' ? '负样本（对照）' : '正样本'} · ${s.actCount} 幕 ${s.lineCount} 句 · 译员句 ${s.interpreterLines}${s.favorites > 1 ? ' · 收藏 ' + s.favorites + ' 次' : ''}</div>
+        <div class="libMeta">${s.quality ? '🏅 优质剧本' : (s.scope === 'favorite' ? '⭐ 用户收藏' : '📚 标准剧本')}${s.dept ? ' · ' + s.dept : ''} · ${s.kind === 'negative' ? '负样本（对照）' : '正样本'} · ${s.actCount} 幕 ${s.lineCount} 句 · 译员句 ${s.interpreterLines}${s.favorites > 1 ? ' · 收藏 ' + s.favorites + ' 次' : ''}</div>
         <div class="libActions"><button class="ghost libRead">📖 阅读</button><button class="ghost libReplay" ${s.interpreterLines ? '' : 'disabled'}>🎙 重放练习</button></div>
       </div>`).join('');
     list.querySelectorAll('.libCard').forEach(card => {
@@ -2798,7 +2934,7 @@ async function openScript(id, replay) {
   // 标准剧本按幕组织；收藏剧本单幕平铺
   const acts = sc.acts || [{title: sc.title || '剧本内容', lines: sc.lines || []}];
   detail.innerHTML = `
-    <h3 class="libHead">${sc.title} <span class="libScopeTag">${sc.scope === 'favorite' ? '⭐ 用户收藏' : '📚 标准剧本（正文本）'}</span></h3>
+    <h3 class="libHead">${sc.title} <span class="libScopeTag">${sc.quality ? '🏅 优质剧本' : (sc.scope === 'favorite' ? '⭐ 用户收藏' : '📚 标准剧本（正文本）')}</span></h3>
     <p class="desc">${sc.dept || ''}${sc.topic ? ' · ' + sc.topic : ''} · 共 ${acts.length} 幕 · 译员句 ${sc.interpreterLines}${sc.kind === 'negative' ? ' · 本篇为负样本，供正负对照学习' : ''}</p>
     <div class="libReplayBar"><button id="replayBtn" class="primary" ${sc.interpreterLines ? '' : 'disabled'}>🎙 开始重放练习（译员句逐句翻译）</button><span class="desc">重放时：其他角色台词逐句展示，遇到译员台词由你翻译，提交后对照剧本原答案并按量规评分。</span></div>
     <div id="libActs">${acts.map((a, i) => `
@@ -2966,6 +3102,7 @@ $('#stopDrillBtn').onclick = async () => {
     if (!resp.ok) { setStatus('中止失败：' + (data.error || resp.status)); return; }
     setStatus(`已中止演练（保留 ${data.rounds || 0} 句进度），报告与剧本已生成`);
     state.lastPairs = data.pairs || [];
+    state.medicalRecord = data.medicalRecord || null;
     renderReport(data.report);
     renderFeedback(data.feedback);
     showExport(data.exportId);

@@ -8,6 +8,7 @@ import {err} from './llm.mjs';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SAMPLES_FILE = path.join(ROOT, 'src', 'sample-scripts.json');
 const FAVORS_FILE = process.env.FAVORITES_FILE || path.join(ROOT, 'output', '.favorites.json');
+const QUALITY_FAVORITE_MIN = 3; // 需求方确认：同一剧本收藏数达到 3 次即视为优质
 
 function readSamples() {
   try {
@@ -33,7 +34,7 @@ function writeFavorites(list) {
 // 列表：A 类（标准剧本，轻量字段）+ B 类（收藏池，含收藏计数）
 function listScripts({dept, kind, scope} = {}) {
   let list = [];
-  if (scope !== 'favorites') {
+  if (scope !== 'favorites' && scope !== 'quality') {
     list.push(...readSamples().map(s => ({
       id: s.id, scope: 'standard', dept: s.dept, topic: s.topic, kind: s.kind,
       title: s.title, actCount: s.actCount, lineCount: s.lineCount, interpreterLines: s.interpreterLines,
@@ -44,10 +45,12 @@ function listScripts({dept, kind, scope} = {}) {
       id: f.id, scope: 'favorite', dept: f.dept, topic: f.topic, kind: f.kind || '',
       title: f.title, actCount: f.actCount || 0, lineCount: f.lineCount || 0,
       interpreterLines: f.interpreterLines || 0, favorites: f.favorites || 1,
+      quality: (f.favorites || 1) >= QUALITY_FAVORITE_MIN,
     })));
   }
   if (dept) list = list.filter(s => s.dept === dept);
   if (kind) list = list.filter(s => s.kind === kind);
+  if (scope === 'quality') list = list.filter(s => s.quality);
   return list;
 }
 
@@ -56,7 +59,7 @@ function getScript(id) {
   const sample = readSamples().find(s => s.id === id);
   if (sample) return {id, scope: 'standard', ...sample};
   const fav = readFavorites().find(f => f.id === id);
-  if (fav) return {id, scope: 'favorite', ...fav};
+  if (fav) return {id, scope: 'favorite', ...fav, quality: (fav.favorites || 1) >= QUALITY_FAVORITE_MIN};
   throw err('剧本不存在或已过期。', 404);
 }
 
@@ -72,7 +75,7 @@ function favoriteScript(exportId, archiveStore) {
   if (existing) {
     existing.favorites = (existing.favorites || 1) + 1;
     writeFavorites(favs);
-    return {id: existing.id, favorites: existing.favorites, duplicated: true};
+    return {id: existing.id, favorites: existing.favorites, quality: existing.favorites >= QUALITY_FAVORITE_MIN, duplicated: true};
   }
   const pairs = extra.pairs || [];
   const id = 'fav' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -97,7 +100,7 @@ function favoriteScript(exportId, archiveStore) {
   favs.unshift(record);
   if (favs.length > 100) favs.length = 100; // 收藏池上限，防止无限增长
   writeFavorites(favs);
-  return {id, favorites: 1, duplicated: false};
+  return {id, favorites: 1, quality: false, duplicated: false};
 }
 
 // 分发抽取：随机 + 可选条件（范围/科室/正负样本类型），收藏池按收藏数加权（优质剧本更高概率）

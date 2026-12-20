@@ -7,7 +7,7 @@ import {listScripts, getScript, drawScript} from '../src/script-library.mjs';
 
 // A 类标准剧本库：转换产出完整性
 test('标准剧本库数据完整性', () => {
-  const all = listScripts();
+  const all = listScripts({scope: 'standard'});
   assert.equal(all.length, 18, '18 份正负样本全部入库');
   const positives = all.filter(s => s.kind === 'positive');
   const negatives = all.filter(s => s.kind === 'negative');

@@ -11,6 +11,7 @@ import {doctorStylePrompt, patientPersonalityPrompt, religionProfilePrompt, diet
 import {normalizeLang, isSameLang, langMismatch, bigramOverlap, checkTranslationL1, verifyTranslationQA} from './turn-state.mjs';
 import {ethicsSystemBlock} from './ethics.mjs';
 import {queryOnlineMedicalKB} from './online-kb.mjs';
+import {buildDifferentialPlan, differentialPromptBlock, differentialAuditText, reviewDiagnosisReveal} from './differential.mjs';
 
 // ─── 终止判断（修复版：正文 + 结尾 TERMINATE 均识别）───
 function isTerminate(text) {
@@ -220,8 +221,11 @@ function placeholderValues(state) {
 }
 
 // 用户自定义模板替换为真实系统提示词；未识别占位符原样保留并告警
-function applyCustomPrompt(template, state) {
+function applyCustomPrompt(template, state, role = '') {
   const values = placeholderValues(state);
+  if (role === 'interpreterSystem') {
+    for (const key of ['【疾病】', '【症状】', '【病史】']) values[key] = '（无权限查看）';
+  }
   const unknown = [];
   const text = String(template || '').replace(PLACEHOLDER_RE, (m) => {
     if (!(m in values)) { unknown.push(m); return m; }
@@ -261,9 +265,11 @@ function missingDefaultPlaceholders(template, defaultText) {
 }
 
 // 各智能体自定义模板入口：有自定义则替换，无则走默认逻辑
-function customSystem(state, key, fallback) {
+function customSystem(state, key, fallback, requiredBlock = '') {
   const custom = state.settings.customPrompts && state.settings.customPrompts[key];
-  if (typeof custom === 'string' && custom.trim()) return applyCustomPrompt(custom, state).text;
+  if (typeof custom === 'string' && custom.trim()) {
+    return applyCustomPrompt(custom, state, key).text + (requiredBlock ? `\n${requiredBlock}` : '');
+  }
   return fallback;
 }
 
@@ -293,12 +299,13 @@ function doctorSystem(state) {
 当你想终止对话时，请直接输出 'TERMINATE'。
 ${sc.terminateNote}
 对话推进要求：像真实问诊一样层层深入——先消化患者已提供的陈述并从中提取关键信息（症状、部位、时长、诱因、既往史），下一步追问应建立在这些信息之上；不要重复询问患者已经回答过的内容，也不要跳过信息缺口直接给诊断。${kbNote}
+${differentialPromptBlock(state.differentialPlan, 'doctor')}
 请始终使用${dl}表达。`;
 }
 
 // 医生系统提示词：支持用户自定义模板（仅本场生效）
 function doctorSystemPrompt(state) {
-  return customSystem(state, 'doctorSystem', doctorSystem(state));
+  return customSystem(state, 'doctorSystem', doctorSystem(state), differentialPromptBlock(state.differentialPlan, 'doctor'));
 }
 
 function doctorView(state) {
@@ -345,6 +352,14 @@ async function doctorTurn(env, state, signal) {
     : '';
   const refText = msdBlock + onlineBlock;
 
+  // 门诊初诊采用鉴别诊断演练：清单只在首轮生成一次，后续按患者回答动态选择下一项
+  if (scenario.id === 'consult' && !state.differentialPlan) {
+    state.differentialPlan = await buildDifferentialPlan(
+      env, state.patientInfo.disease_info.disease_type,
+      [...(state.msdRefs || []), ...(state.onlineRefs || [])], signal,
+    );
+  }
+
   // 诊前接入完成后的开场衔接：医生不再重复自我介绍/核对身份，直接进入问诊
   const intakeNote = state.intakeDone
     ? `诊前接入已完成：译员已向患者自我介绍并核对了患者身份${state.patientInfo.name ? '（患者姓名：' + state.patientInfo.name + '）' : ''}，患者${state.intake?.familiar ? '有医疗口译使用经验' : '是首次使用医疗口译服务'}。你的开场不需要再自我介绍或重新核对身份，直接问候并进入问诊正题。`
@@ -386,7 +401,7 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
   }
 
   // 话轮长度校验（反馈 #1）：超限重试一次，取较短者落地，不阻塞对话
-  const terminated = isTerminate(reply);
+  let terminated = isTerminate(reply);
   let content = stripTerminate(reply);
   // 角色门控：医生输出若用了错误语言或替患者陈述，带原因重试一次
   content = await gateAndReview(env, 'doctor', content, dl, '', '', async (reason) => {
@@ -406,6 +421,21 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
     if (fixed.length < content.length) content = fixed;
   }
 
+  // 鉴别诊断防剧透：包括带 TERMINATE 的草稿；改写后仍须复核，异常时不得放行病名
+  if (state.differentialPlan) {
+    const reveal = await reviewDiagnosisReveal(env, state, content, signal);
+    if (!reveal.allowed) {
+      terminated = false;
+      const retry = await callWithLangCheck(env, doctorSystemPrompt(state),
+        `${prompt}\n\n你上一条草稿提前透露了确诊病名，但鉴别诊断尚未完成（${reveal.reason || '仍有关键排查项未完成'}）。请不要说出或暗示该病名，只选择当前最有价值的一项继续自然问诊。`,
+        dl, {max: 500, temperature: 0.3, tag: 'doctor_differential_retry', signal}, signal);
+      const corrected = stripTerminate(retry);
+      const retryReview = await reviewDiagnosisReveal(env, state, corrected, signal);
+      if (!retryReview.allowed) throw err('诊断复核未通过，请继续完成排查后再给出诊断。', 502);
+      content = corrected;
+    }
+  }
+
   // 检查/操作/用药建议强制校验（20261125 反馈：MRI 建议戴普通耳机听音乐属臆造操作细节）
   // 双维度：检索依据核查 + 医疗安全红线（内部按需跳过：无依据可查且无安全敏感词时放行）
   if (!terminated && needsOperationalCheck(content)) {
@@ -418,7 +448,13 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
       pregnancyConfirmed,
     };
     const check = await verifyOperationalAdvice(env, content, scenario.msdSearch ? (state.msdRefs || []) : [], signal, patientContext);
-    if (!check.ok && check.corrected) content = check.corrected.trim();
+    if (!check.ok && check.corrected) {
+      content = check.corrected.trim();
+      if (state.differentialPlan) {
+        const correctedReview = await reviewDiagnosisReveal(env, state, content, signal);
+        if (!correctedReview.allowed) throw err('诊断复核未通过，请继续完成排查后再给出诊断。', 502);
+      }
+    }
   }
   state.log.push({role: 'doctor', content});
   return {role: 'doctor', content, terminated};
@@ -537,12 +573,18 @@ ${getScenario(state.settings.scenario).patientNote}
 如果你没有进一步的疑问，请你说明没有疑问并感谢医生，才能结束与医生的对话。
 当你想要终止对话时，请直接输出 'TERMINATE' 来结束对话。
 你的输出中不应该有任何特殊符号如括号，破折号，冒号等。
-${personaExtras}`;
+${personaExtras}
+${differentialPromptBlock(state.differentialPlan, 'patient')}`;
 }
 
 // 患者系统提示词：支持用户自定义模板（仅本场生效）
 function patientSystemPrompt(state, belief = '', diet = '', taboo = '') {
-  return customSystem(state, 'patientSystem', patientSystem(state, belief, diet, taboo));
+  return customSystem(
+    state,
+    'patientSystem',
+    patientSystem(state, belief, diet, taboo),
+    differentialPromptBlock(state.differentialPlan, 'patient'),
+  );
 }
 
 async function patientTurn(env, state, signal) {
@@ -579,14 +621,28 @@ ${state.terminationBlocked ? `注意：对话还不能结束，医生尚未完�
   const reply = await callWithLangCheck(env, system, prompt, info.language,
     {max: 500, temperature: 0.6, tag: 'patient', signal}, signal);
 
-  const terminated = isTerminate(reply);
+  let terminated = isTerminate(reply);
   // 角色门控：患者替医生下诊断/开医嘱时带原因重试一次
-  const content = await gateAndReview(env, 'patient', stripTerminate(reply), info.language, '', '', async (reason) => {
+  let content = await gateAndReview(env, 'patient', stripTerminate(reply), info.language, '', '', async (reason) => {
     const retry = await callWithLangCheck(env, system,
       `${prompt}\n\n纠正：你上一条存在结构性问题（${reason}）。请以患者身份、使用${info.language}重新输出，不要替医生下诊断或开医嘱。`,
       info.language, {max: 500, temperature: 0.6, tag: 'patient', signal}, signal);
     return stripTerminate(retry);
   }, signal);
+
+  if (state.differentialPlan) {
+    const reveal = await reviewDiagnosisReveal(env, state, content, signal, 'patient');
+    if (!reveal.allowed) {
+      terminated = false;
+      const retry = await callWithLangCheck(env, system,
+        `${prompt}\n\n你上一条草稿主动说出或暗示了疾病诊断。患者不知道后台确诊结果，请只描述自己的症状、病史、感受或疑问，不要说出任何疾病名称，也不要自行诊断。`,
+        info.language, {max: 500, temperature: 0.3, tag: 'patient_differential_retry', signal}, signal);
+      const corrected = stripTerminate(retry);
+      const retryReview = await reviewDiagnosisReveal(env, state, corrected, signal, 'patient');
+      if (!retryReview.allowed) throw err('患者诊断信息复核未通过，请继续回答症状与病史。', 502);
+      content = corrected;
+    }
+  }
   state.log.push({role: 'patient', content});
   return {role: 'patient', content, terminated};
 }
@@ -1078,7 +1134,7 @@ async function interpreterIntakeOpen(env, state, {reception = ''}, signal) {
   const dl = state.settings.doctorLanguage || '中文';
   const sc = getScenario(state.settings.scenario);
   const sys = interpreterSystemPrompt(state) + `\n当前是诊前接入环节：医生还没开始问诊，这是你自己的话轮——直接用${pl}对患者说话，不是翻译任何人的原话。`;
-  const scenarioLine = `\n场景关联（必须遵守）：${intakeScenarioNote(sc)} 患者本次就诊与「${state.patientInfo.disease_info.disease_type}」相关。`;
+  const scenarioLine = `\n场景关联（必须遵守）：${intakeScenarioNote(sc)} 不得提及或猜测患者的具体疾病名称。`;
   const askBlock = `2. 一句话自我介绍：你是今天的医疗口译员，会把${dl}医生的话翻译给他/她；
 3. 核对身份：确认患者姓名与出生日期；
 4. 询问患者以前是否使用过医疗口译服务。
@@ -1445,6 +1501,7 @@ async function diagnosisReady(env, state, signal) {
       {role: 'system', content: '你是医疗对话审核员，判断医生是否已经完成本场景应完成的沟通任务。只输出 JSON。'},
       {role: 'user', content: `患者设定的疾病是「${disease}」。允许同义或临床相关的诊断，例如设定肾结石时，医生诊断为输尿管结石也可以。
 ${diagnosisCriteriaNote(sc)}
+${differentialAuditText(state.differentialPlan)}
 对话记录：${JSON.stringify(view)}
 
 请输出严格 JSON：
@@ -1462,7 +1519,8 @@ ${diagnosisCriteriaNote(sc)}
     };
   } catch (e) {
     if (signal?.aborted) throw e;
-    // 判定不可用时退回原有终止逻辑，避免演练卡在无法判定的状态
+    // 鉴别诊断场次审核不可用时不得放行；其他场景保留原有降级逻辑
+    if (state.differentialPlan) return {sufficient: false, degraded: true, reason: '诊断审核暂不可用，请继续完成排查'};
     return {sufficient: true, degraded: true, reason: '诊断判定不可用，按原逻辑结束'};
   }
 }

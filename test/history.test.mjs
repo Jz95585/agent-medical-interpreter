@@ -1,0 +1,170 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import vm from 'node:vm';
+import {listHistory, readHistory} from '../src/history.mjs';
+import {startServer, post, root} from './helpers.mjs';
+
+function fixture() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ami-history-'));
+  const record = {
+    settings: {scenario: 'consult', doctorLanguage: '中文', interpreterType: 'professional', mode: 'auto'},
+    patientInfo: {name: 'Maria', language: '英文', disease_info: {disease_type: '肾结石', symptoms: ['腰痛'], medical_history: '无'}},
+    doctor: {name: '张医生', specialization: '泌尿外科', roleLabel: '医生'},
+    interpreter: {name: '王译员'},
+    log: [{role: 'doctor', content: '哪里不舒服？'}, {role: 'patient', content: '腰痛'}],
+    scores: [], humanScores: [], rounds: 1, report: {overall: 80},
+    medicalRecord: {chiefComplaint: '腰痛'},
+  };
+  fs.writeFileSync(path.join(dir, 'consult_professional_auto_20261220010101.json'), JSON.stringify(record));
+  fs.writeFileSync(path.join(dir, 'broken.json'), '{bad');
+  return {dir, record};
+}
+
+test('历史列表读取有效本地存档并保留复盘摘要', () => {
+  const {dir} = fixture();
+  const items = listHistory(dir);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].patientName, 'Maria');
+  assert.equal(items[0].disease, '肾结石');
+  assert.equal(items[0].rounds, 1);
+  assert.equal(items[0].overall, 80);
+  assert.equal(items[0].hasMedicalRecord, true);
+});
+
+test('历史读取拒绝路径穿越与不存在的存档', async () => {
+  const {dir} = fixture();
+  await assert.rejects(() => readHistory('../secret.json', dir), /无效/);
+  await assert.rejects(() => readHistory('missing.json', dir), /不存在/);
+});
+
+test('历史 API 支持列表、只读详情与 Word 重新下载', async t => {
+  const {dir} = fixture();
+  const server = await startServer({HISTORY_DIR: dir});
+  t.after(() => server.stop());
+  const list = await fetch(server.base + '/api/history').then(r => r.json());
+  assert.equal(list.items.length, 1);
+  const id = list.items[0].id;
+  const detail = await fetch(server.base + '/api/history/' + encodeURIComponent(id)).then(r => r.json());
+  assert.equal(detail.record.log.length, 2);
+  assert.equal(detail.record.medicalRecord.chiefComplaint, '腰痛');
+  const exported = await fetch(server.base + '/api/history/' + encodeURIComponent(id) + '/export');
+  assert.equal(exported.status, 200);
+  assert.match(exported.headers.get('content-type'), /wordprocessingml/);
+  const bad = await fetch(server.base + '/api/history/..%2Fsecret.json');
+  assert.equal(bad.status, 400);
+});
+
+test('并行结束的同配置演练保留各自独立存档', async t => {
+  const server = await startServer();
+  t.after(() => server.stop());
+  const responses = await Promise.all([0, 1, 2].map(i => post(server.base, '/api/auto', {
+    runId: `history-collision-${i}`, scenario: 'consult', maxRounds: 1,
+    params: {disease: '肾结石', country: '美国', language: '英文'},
+  })));
+  const events = await Promise.all(responses.map(r => r.text()));
+  const saved = events.map(text => text.split('\n\n').filter(Boolean).map(chunk => {
+    const line = chunk.split('\n').find(l => l.startsWith('data: '));
+    return line ? JSON.parse(line.slice(6)) : null;
+  }).find(e => e?.type === 'done')?.saved);
+  assert.equal(new Set(saved).size, 3, `同秒存档不得互相覆盖：${saved.join(', ')}`);
+  for (const name of saved) {
+    assert.ok(fs.existsSync(path.join(root, 'output', name)));
+    fs.rmSync(path.join(root, 'output', name), {force: true});
+  }
+});
+
+test('历史全场朗读在播放中重新触发后仍能继续播放', async () => {
+  const js = fs.readFileSync(path.join(process.cwd(), 'public', 'app.js'), 'utf8');
+  const source = js.slice(js.indexOf('let speakToken ='), js.indexOf('function setStatus'));
+  const played = [];
+  class FakeAudio {
+    constructor(url) { this.url = url; }
+    play() { played.push(this.url); return Promise.resolve(); }
+    pause() {}
+  }
+  let objectUrl = 0;
+  const context = {
+    state: {autoSpeak: false},
+    Audio: FakeAudio,
+    AbortController,
+    URL: {createObjectURL: () => `audio-${++objectUrl}`, revokeObjectURL: () => {}},
+    fetch: async () => ({ok: true, blob: async () => new Blob(['audio'])}),
+    setStatus: () => {},
+    setTimeout,
+    clearTimeout,
+  };
+  vm.runInNewContext(source, context);
+  context.enqueueSpeak('first', '英文', 'patient', '', '', true);
+  const deadline = Date.now() + 1000;
+  while (played.length < 1 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(played.length, 1);
+  context.speakQueueGen++;
+  context.stopSpeakAll();
+  context.enqueueSpeak('second', '英文', 'patient', '', '', true);
+  while (played.length < 2 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual(played, ['audio-1', 'audio-2'], '停止旧播放必须释放朗读循环，新队列才能播放');
+  context.stopSpeakAll();
+});
+
+test('历史单句朗读会取消已出队的旧请求且不被旧句抢占', async () => {
+  const js = fs.readFileSync(path.join(process.cwd(), 'public', 'app.js'), 'utf8');
+  const source = js.slice(js.indexOf('let speakToken ='), js.indexOf('function setStatus'));
+  const requests = new Map();
+  const played = [];
+  class FakeAudio {
+    constructor(url) { this.url = url; }
+    play() { played.push(this.url); return Promise.resolve(); }
+    pause() {}
+  }
+  const context = {
+    state: {autoSpeak: false},
+    Audio: FakeAudio,
+    AbortController,
+    URL: {createObjectURL: (() => { let id = 0; return () => `audio-${++id}`; })(), revokeObjectURL: () => {}},
+    fetch: (_, options) => new Promise((resolve, reject) => {
+      const text = JSON.parse(options.body).text;
+      requests.set(text, {resolve});
+      options.signal?.addEventListener('abort', () => {
+        const error = new Error('aborted'); error.name = 'AbortError'; reject(error);
+      });
+    }),
+    setStatus: () => {}, setTimeout, clearTimeout,
+  };
+  vm.runInNewContext(source, context);
+  context.enqueueSpeak('old', '英文', 'patient', '', '', true);
+  const deadline = Date.now() + 1000;
+  while (!requests.has('old') && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.ok(requests.has('old'));
+  const speaking = context.speak('new', '英文', 'patient');
+  while (!requests.has('new') && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.ok(requests.has('new'));
+  const response = () => ({ok: true, blob: async () => new Blob(['audio'])});
+  requests.get('new').resolve(response());
+  while (!played.length && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 5));
+  requests.get('old').resolve(response());
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(played, ['audio-1'], '旧队列请求返回后不得抢占新单句播放');
+  context.stopSpeakAll();
+  await speaking;
+});
+
+test('前端提供历史记录入口、只读详情与重新下载', () => {
+  const html = fs.readFileSync(path.join(process.cwd(), 'public', 'index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(process.cwd(), 'public', 'app.js'), 'utf8');
+  assert.match(html, /data-mode="history"/);
+  assert.match(html, /id="historyView"/);
+  assert.match(html, /id="historyList"/);
+  assert.match(html, /id="historyDetail"/);
+  assert.match(js, /async function loadHistory\(/);
+  assert.match(js, /async function openHistory\(/);
+  assert.match(js, /重新下载 Word/);
+  assert.match(js, /重新朗读/);
+  assert.ok(js.includes("['补充说明', 'additionalNotes']"), '历史病历应展示补充说明');
+  assert.ok(js.includes('record.medicalRecord.disclaimer'), '历史病历应展示教学免责声明');
+  assert.ok(js.includes('enqueueSpeak(e.content, info.lang, info.role, info.gender, info.country, true)'), '手动重新朗读不应受自动播放开关影响');
+  assert.ok((js.match(/\(!state\.autoSpeak && !item\.manual\)/g) || []).length >= 2, '朗读队列播放前后都应允许手动历史回放');
+  assert.match(js, /state\.mode === 'history'\) \{ resetStage\(\); stopSpeakAll\(\); loadHistory\(\); return; \}/);
+});
