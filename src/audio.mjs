@@ -314,6 +314,28 @@ async function callLocalKokoroTts(env, cleanedText, profile, signal) {
   };
 }
 
+function sleepWithSignal(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      const e = new Error('Aborted');
+      e.name = 'AbortError';
+      reject(e);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      const e = new Error('Aborted');
+      e.name = 'AbortError';
+      reject(e);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, {once: true});
+  });
+}
+
 async function callSiliconFlowTtsStream(key, cleanedText, profile, signal) {
   let voice = profile.preset;
   let references = null;
@@ -343,7 +365,8 @@ async function callSiliconFlowTtsStream(key, cleanedText, profile, signal) {
   if (references) payload.references = references;
 
   let lastErr = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const retryDelays = [500, 1400]; // 429/5xx 渐进退避，避免短时间二次撞限流
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const r = await fetch(BASE + '/audio/speech', {
         method: 'POST',
@@ -361,18 +384,22 @@ async function callSiliconFlowTtsStream(key, cleanedText, profile, signal) {
         };
       }
       const errTxt = await r.text().catch(() => '');
-      lastErr = err('语音合成失败（' + r.status + '）' + (errTxt ? '：' + errTxt.slice(0, 200) : ''), 502);
-      // 429 或 5xx 瞬时抖动时自动用完全相同的音色重试一次，杜绝音色跳变
-      if (attempt === 0 && (r.status === 429 || r.status >= 500)) {
-        await new Promise(res => setTimeout(res, 350));
+      lastErr = err('语音合成失败（' + r.status + '）' + (errTxt ? '：' + errTxt.slice(0, 200) : ''), r.status === 429 ? 429 : 502);
+      // 429 或 5xx 瞬时抖动时自动用完全相同的音色退避重试，杜绝音色跳变与漏播
+      if (attempt < retryDelays.length && (r.status === 429 || r.status >= 500)) {
+        const retryAfter = Number(r.headers.get('retry-after'));
+        const delayMs = Number.isFinite(retryAfter) && retryAfter > 0
+          ? Math.min(4000, Math.max(500, retryAfter * 1000))
+          : retryDelays[attempt];
+        await sleepWithSignal(delayMs, signal);
         continue;
       }
       throw lastErr;
     } catch (e) {
       if (e?.name === 'AbortError') throw e;
       lastErr = e.status ? e : err('语音合成服务暂时未响应，请稍后重试。', 502);
-      if (attempt === 0) {
-        await new Promise(res => setTimeout(res, 350));
+      if (attempt < retryDelays.length) {
+        await sleepWithSignal(retryDelays[attempt], signal);
         continue;
       }
       throw lastErr;

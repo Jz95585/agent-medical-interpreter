@@ -205,3 +205,109 @@ test('前端提供历史记录入口、只读详情、翻页控件、容器滚�
   assert.equal(p3.items.length, 1);
   assert.equal(new Set([...p1.items, ...p2.items, ...p3.items].map(x => x.id)).size, 5, '翻页应无遗漏、无重复覆盖全部 5 条存档');
 });
+
+test('全场回放滑动窗口预取不打爆限流，且遇到 429/502/空音频自动就地重试、100%按序播完全部话轮', async () => {
+  const js = fs.readFileSync(path.join(process.cwd(), 'public', 'app.js'), 'utf8');
+  const source = js.slice(js.indexOf('let speakToken ='), js.indexOf('function setStatus'));
+
+  const fetched = [];
+  const attempts = new Map();
+  const played = [];
+  const onPlaySeqs = [];
+  let finished = false;
+  let activeAudio = null;
+
+  class ControllableAudio {
+    constructor(url) { this.url = url; }
+    play() {
+      played.push(this.url);
+      activeAudio = this;
+      return Promise.resolve();
+    }
+    pause() {}
+  }
+
+  const context = {
+    state: {autoSpeak: false},
+    Audio: ControllableAudio,
+    AbortController,
+    URL: {
+      createObjectURL: blob => blob._label,
+      revokeObjectURL: () => {},
+    },
+    fetch: async (_, options) => {
+      const {text} = JSON.parse(options.body);
+      fetched.push(text);
+      const n = (attempts.get(text) || 0) + 1;
+      attempts.set(text, n);
+      const idx = Number(text.replace('turn-', ''));
+      // 模拟真实线上故障：偶数句首访 429 限流，3 的倍数首访返回空字节流，但重试后成功
+      if (n === 1 && idx % 2 === 0) return {ok: false, status: 429, text: async () => '{"error":"rate limited"}'};
+      if (n === 1 && idx % 3 === 0) return {ok: true, status: 200, blob: async () => ({size: 0, _label: text})};
+      return {ok: true, status: 200, blob: async () => ({size: 1024, _label: text})};
+    },
+    setStatus: () => {},
+    setTimeout: fn => setTimeout(fn, 1),
+    clearTimeout,
+  };
+  vm.runInNewContext(source, context);
+
+  const TOTAL = 12;
+  context.setTtsQueueHooks({
+    onPlay: item => onPlaySeqs.push(item.seq),
+    onFinish: () => { finished = true; },
+  });
+  for (let i = 1; i <= TOTAL; i++) {
+    const item = context.enqueueSpeak(`turn-${i}`, '中文', 'doctor', '', '', true);
+    item.seq = i;
+  }
+
+  // 等待第 1 句进入播放，此时允许预取的只能是紧邻的后 2 句（最多看到 turn-1, turn-2, turn-3），绝不能一次性把 12 句全打出去！
+  const waitUntil = async pred => {
+    const deadline = Date.now() + 2000;
+    while (!pred() && Date.now() < deadline) await new Promise(r => setTimeout(r, 2));
+  };
+  await waitUntil(() => played.length === 1);
+  await new Promise(r => setTimeout(r, 20));
+  const uniqueDuringTurn1 = new Set(fetched);
+  assert.ok(uniqueDuringTurn1.size <= 3, `播放第 1 句时预取窗口不得超过前 3 句，实际提前发出了 ${uniqueDuringTurn1.size} 句：${[...uniqueDuringTurn1].join(', ')}`);
+
+  // 逐句结束当前音频，验证所有 12 句（含首访 429 与空音频的句子）全部通过重试补齐、严格按序播放、零漏播
+  for (let step = 1; step <= TOTAL; step++) {
+    await waitUntil(() => played.length >= step && activeAudio);
+    const cur = activeAudio;
+    activeAudio = null;
+    cur.onended?.();
+  }
+  await waitUntil(() => finished);
+
+  assert.deepEqual(
+    played,
+    Array.from({length: TOTAL}, (_, i) => `turn-${i + 1}`),
+    '12 句对话必须全部按序播放，不允许因 429/空流随机漏播任何一句'
+  );
+  assert.deepEqual(onPlaySeqs, Array.from({length: TOTAL}, (_, i) => i + 1));
+  assert.equal(finished, true, '播完全部话轮后必须触发 onFinish 复位按钮状态');
+});
+
+test('historySpeechInfo 在模式 2 正确按患者语种朗读医生话轮并尊重译员显式语种', () => {
+  const js = fs.readFileSync(path.join(process.cwd(), 'public', 'app.js'), 'utf8');
+  const start = js.indexOf('function historySpeechInfo(');
+  const end = js.indexOf('async function openHistory(');
+  const ctx = {};
+  vm.runInNewContext(js.slice(start, end), ctx);
+
+  const m2Rec = {
+    settings: {mode: 'm2', doctorLanguage: '中文'},
+    patientInfo: {language: '英文', gender: '女', country: '英国'},
+  };
+  assert.equal(ctx.historySpeechInfo(m2Rec, {role: 'doctor', content: 'Hello'}).lang, '英文');
+  assert.equal(ctx.historySpeechInfo(m2Rec, {role: 'patient', content: 'Hi'}).country, '英国');
+
+  const autoRec = {
+    settings: {mode: 'auto', doctorLanguage: '中文'},
+    patientInfo: {language: '西班牙语'},
+  };
+  assert.equal(ctx.historySpeechInfo(autoRec, {role: 'interpreter', dir: 'to_patient', content: 'Hola'}).lang, '西班牙语');
+  assert.equal(ctx.historySpeechInfo(autoRec, {role: 'interpreter', dir: 'to_doctor', lang: '中文', content: '你好'}).lang, '中文');
+});

@@ -225,8 +225,8 @@ async function init() {
     };
   });
   $('#copilotBriefBtn').onclick = () => refreshCopilotBrief();
-  $('#historyRefresh').onclick = () => loadHistory(1);
-  $('#historyBack').onclick = () => loadHistory(state.historyPage || 1);
+  $('#historyRefresh').onclick = () => { speakQueueGen++; stopSpeakAll(); loadHistory(1); };
+  $('#historyBack').onclick = () => { speakQueueGen++; stopSpeakAll(); loadHistory(state.historyPage || 1); };
   if ($('#historyPrev')) $('#historyPrev').onclick = () => {
     if ((state.historyPage || 1) > 1) loadHistory((state.historyPage || 1) - 1);
   };
@@ -743,19 +743,38 @@ function unlockAudio() {
 let speakToken = 0, speakAudio = null, speakAudioUrl = '', speakAbort = null;
 let cancelSpeakPlayback = null;
 let speakQueueGen = 0; // 自动播放代数；手动播放/清场/关闭开关时递增，立即作废所有挂起与预取任务
-const ttsPendingQueue = []; // 待播队列：{gen, text, lang, role, gender, country, abort, fetchPromise, resolvedUrl}
+const ttsPendingQueue = []; // 待播队列：{gen, manual, text, lang, role, gender, country, abort, fetchPromise, resolvedUrl, fetchErr, seq}
 let ttsPrefetchActive = 0;
 let ttsLoopRunning = false;
 let ttsActiveItem = null;
-const MAX_TTS_PREFETCH = 2; // 最多同时预取 2 句，消除句间等待且避免触发并发限流
+let ttsQueueHooks = null; // 可选 UI 回调：{gen, onPlay(item), onFinish()}
+function setTtsQueueHooks(hooks) {
+  ttsQueueHooks = hooks ? {...hooks, gen: speakQueueGen} : null;
+}
+const MAX_TTS_PREFETCH = 2; // 仅前瞻预取紧邻的下一～两句，既消除句间等待又严防全场 20+ 句瞬时打爆限流
+const TTS_RETRY_DELAYS = [450, 1200]; // 单句瞬时限流/波动时在播放点就地退避重试，严禁静默漏播
 
 function revokeSpeakUrl(url) {
   if (!url) return;
   try { URL.revokeObjectURL(url); } catch {}
 }
 
+function waitTtsBackoff(ms, gen, signal) {
+  return new Promise(resolve => {
+    if (gen !== speakQueueGen || signal?.aborted) { resolve(); return; }
+    const onAbort = () => { clearTimeout(timer); resolve(); };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, {once: true});
+  });
+}
+
 // 停止当前所有朗读并清理预取队列
 function stopSpeakAll() {
+  const prevHooks = ttsQueueHooks;
+  ttsQueueHooks = null;
   if (speakAbort) { try { speakAbort.abort(); } catch {} speakAbort = null; }
   if (ttsActiveItem?.abort) { try { ttsActiveItem.abort.abort(); } catch {} }
   ttsActiveItem = null;
@@ -771,6 +790,7 @@ function stopSpeakAll() {
     if (item.abort) { try { item.abort.abort(); } catch {} }
     if (item.resolvedUrl) revokeSpeakUrl(item.resolvedUrl);
   }
+  if (prevHooks?.onFinish) prevHooks.onFinish();
 }
 
 async function fetchTtsAudioUrl({text, lang, role, gender, country}, signal) {
@@ -780,8 +800,18 @@ async function fetchTtsAudioUrl({text, lang, role, gender, country}, signal) {
     body: JSON.stringify({text, lang, role, gender, country}),
     signal,
   });
-  if (!resp.ok) throw new Error(await respError(resp));
+  if (!resp.ok) {
+    const msg = typeof respError === 'function' ? await respError(resp) : ('HTTP ' + resp.status);
+    const e = new Error(msg);
+    e.status = resp.status;
+    throw e;
+  }
   const blob = await resp.blob();
+  if (!blob || blob.size === 0) {
+    const e = new Error('返回音频为空');
+    e.status = 502;
+    throw e;
+  }
   return URL.createObjectURL(blob);
 }
 
@@ -821,24 +851,25 @@ function playBlobUrl(url, token) {
   });
 }
 
-// 驱动后台并行预取：队列中紧邻的前 2 句提前发起 /api/tts 合成，播完当前句立即衔接下一句
+// 驱动后台滑动窗口预取：严格只预取队首紧邻的 MAX_TTS_PREFETCH 句，避免全场回放把 20+ 句一次性打爆服务端限流
 function pumpTtsPrefetch() {
   if (ttsPrefetchActive >= MAX_TTS_PREFETCH) return;
-  for (const item of ttsPendingQueue) {
+  const windowLimit = Math.min(ttsPendingQueue.length, MAX_TTS_PREFETCH);
+  for (let i = 0; i < windowLimit; i++) {
+    const item = ttsPendingQueue[i];
     if (ttsPrefetchActive >= MAX_TTS_PREFETCH) break;
-    if (item.fetchPromise || item.gen !== speakQueueGen) continue;
+    if (!item || item.fetchPromise || item.gen !== speakQueueGen) continue;
     item.abort = new AbortController();
     ttsPrefetchActive++;
     item.fetchPromise = fetchTtsAudioUrl(item, item.abort.signal)
       .then(url => {
         if (item.gen !== speakQueueGen) { revokeSpeakUrl(url); return ''; }
         item.resolvedUrl = url;
+        item.fetchErr = null;
         return url;
       })
       .catch(e => {
-        if (e?.name !== 'AbortError' && item.gen === speakQueueGen) {
-          setStatus('神经语音合成暂不可用：' + e.message);
-        }
+        item.fetchErr = e;
         return '';
       })
       .finally(() => {
@@ -863,14 +894,37 @@ async function runTtsQueueLoop() {
       ttsActiveItem = item;
       if (!item.fetchPromise) {
         item.abort = new AbortController();
-        item.fetchPromise = fetchTtsAudioUrl(item, item.abort.signal).catch(e => {
-          if (e?.name !== 'AbortError' && item.gen === speakQueueGen) setStatus('神经语音合成暂不可用：' + e.message);
-          return '';
-        });
+        item.fetchPromise = fetchTtsAudioUrl(item, item.abort.signal)
+          .then(url => { item.fetchErr = null; return url; })
+          .catch(e => { item.fetchErr = e; return ''; });
       }
-      // 立刻触发下一句预取，与当前句的等待/播放完全重叠
+      // 仅补充滑动窗口内的下一句预取，与当前句等待/播放重叠
       pumpTtsPrefetch();
-      const url = await item.fetchPromise;
+      let url = await item.fetchPromise;
+      // 若预取阶段因 429 限流 / 5xx 抖动 / 空流失败，轮到本句时自动就地退避重试，确保完整覆盖全部话轮
+      if (!url && item.gen === speakQueueGen && (state.autoSpeak || item.manual)) {
+        const permanent = item.fetchErr?.status === 400 || item.fetchErr?.name === 'AbortError';
+        if (!permanent) {
+          for (const delay of TTS_RETRY_DELAYS) {
+            if (item.gen !== speakQueueGen || (!state.autoSpeak && !item.manual)) break;
+            const retryAbort = new AbortController();
+            item.abort = retryAbort;
+            await waitTtsBackoff(delay, item.gen, retryAbort.signal);
+            if (item.gen !== speakQueueGen || (!state.autoSpeak && !item.manual)) break;
+            try {
+              url = await fetchTtsAudioUrl(item, retryAbort.signal);
+              item.fetchErr = null;
+              if (url) break;
+            } catch (e) {
+              item.fetchErr = e;
+              if (e?.name === 'AbortError' || e?.status === 400) break;
+            }
+          }
+        }
+        if (!url && item.fetchErr && item.fetchErr.name !== 'AbortError' && item.gen === speakQueueGen) {
+          setStatus('神经语音合成暂不可用：' + item.fetchErr.message);
+        }
+      }
       if (ttsActiveItem === item) ttsActiveItem = null;
       item.resolvedUrl = '';
       if (!url || (!state.autoSpeak && !item.manual) || item.gen !== speakQueueGen) {
@@ -878,16 +932,22 @@ async function runTtsQueueLoop() {
         continue;
       }
       speakToken++;
+      if (ttsQueueHooks?.gen === item.gen) ttsQueueHooks.onPlay?.(item);
       await playBlobUrl(url, speakToken);
     }
   } finally {
     ttsLoopRunning = false;
+    if (ttsQueueHooks && ttsQueueHooks.gen === speakQueueGen && ttsPendingQueue.length === 0) {
+      const doneHooks = ttsQueueHooks;
+      ttsQueueHooks = null;
+      doneHooks.onFinish?.();
+    }
   }
 }
 
-// 自动播放入队：立刻开始后台预取，按序无缝播放
+// 自动播放入队：按滑动窗口预取并严格按序播放
 function enqueueSpeak(text, lang, role, gender, country, manual = false) {
-  ttsPendingQueue.push({
+  const item = {
     gen: speakQueueGen,
     manual,
     text,
@@ -898,9 +958,13 @@ function enqueueSpeak(text, lang, role, gender, country, manual = false) {
     abort: null,
     fetchPromise: null,
     resolvedUrl: '',
-  });
+    fetchErr: null,
+    seq: 0,
+  };
+  ttsPendingQueue.push(item);
   pumpTtsPrefetch();
   runTtsQueueLoop();
+  return item;
 }
 
 // 自动播放资格：模式1 全部角色（含诊前前台）；模式3 读医患/前台原话（译员是用户自己）；模式2 只读患者
@@ -2884,14 +2948,16 @@ async function loadHistory(page = 1) {
 }
 
 function historySpeechInfo(record, entry) {
-  const doctorLang = record.settings?.doctorLanguage || '中文';
   const patientLang = record.patientInfo?.language || '英文';
+  const doctorLang = record.settings?.mode === 'm2' ? patientLang : (record.settings?.doctorLanguage || '中文');
   if (entry.role === 'patient') return {lang: patientLang, role: 'patient', gender: record.patientInfo?.gender || '', country: record.patientInfo?.country || ''};
-  if (entry.role === 'interpreter') return {lang: entry.dir === 'to_patient' ? patientLang : doctorLang, role: 'interpreter'};
+  if (entry.role === 'interpreter') return {lang: entry.lang || entry.targetLang || (entry.dir === 'to_patient' ? patientLang : doctorLang), role: 'interpreter'};
   return {lang: doctorLang, role: entry.role === 'receptionist' ? 'receptionist' : 'doctor'};
 }
 
 async function openHistory(id) {
+  speakQueueGen++;
+  stopSpeakAll();
   const detail = $('#historyDetail');
   detail.hidden = false;
   detail.innerHTML = '<p class="empty">正在读取存档…</p>';
@@ -2913,23 +2979,59 @@ async function openHistory(id) {
     detail.innerHTML = `
       <h3>${esc(record.patientInfo?.disease_info?.disease_type || '演练记录')} · ${esc(record.patientInfo?.name || '未知患者')}</h3>
       <div class="inputRow">
-        <button id="historyReplay" class="primary" type="button">🔊 重新朗读全场</button>
+        <button id="historyReplay" class="primary" type="button">🔊 重新朗读全场（共 ${logs.length} 句）</button>
         <a class="ghost" href="/api/history/${encodeURIComponent(id)}/export" download>重新下载 Word</a>
       </div>
-      <p class="desc">原始音频不保存，朗读为按原角色音色重新合成。</p>
+      <p class="desc">原始音频不保存，朗读为按原角色音色逐句按序重新合成。</p>
       ${medical}
       <h4>对话原文</h4>
-      ${logs.map((e, i) => `<div class="historyLine"><p><b>${esc(names[e.role] || e.role)}：</b>${esc(e.content)}</p><button class="ghost historySpeak" data-index="${i}" type="button">朗读</button></div>`).join('')}`;
-    $('#historyReplay').onclick = () => {
+      ${logs.map((e, i) => `<div class="historyLine" data-line-index="${i}"><p><b>${esc(names[e.role] || e.role)}：</b>${esc(e.content)}</p><button class="ghost historySpeak" data-index="${i}" type="button">朗读</button></div>`).join('')}`;
+    const replayBtn = $('#historyReplay');
+    const idleLabel = `🔊 重新朗读全场（共 ${logs.length} 句）`;
+    let replayActive = false;
+    const clearSpeakingHighlight = () => {
+      detail.querySelectorAll('.historyLine.speaking').forEach(el => el.classList.remove('speaking'));
+    };
+    replayBtn.onclick = () => {
+      if (replayActive) {
+        speakQueueGen++;
+        stopSpeakAll();
+        return;
+      }
+      if (!logs.length) return;
+      unlockAudio();
       speakQueueGen++;
       stopSpeakAll();
-      for (const e of logs) {
+      replayActive = true;
+      const gen = speakQueueGen;
+      replayBtn.textContent = `⏹ 正在合成第 1 / ${logs.length} 句…`;
+      setTtsQueueHooks({
+        onPlay(item) {
+          if (item.gen !== gen) return;
+          replayBtn.textContent = `⏹ 停止朗读（${item.seq} / ${logs.length}）`;
+          clearSpeakingHighlight();
+          const lineEl = detail.querySelector(`.historyLine[data-line-index="${item.seq - 1}"]`);
+          if (lineEl) {
+            lineEl.classList.add('speaking');
+            lineEl.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+          }
+        },
+        onFinish() {
+          replayActive = false;
+          replayBtn.textContent = idleLabel;
+          clearSpeakingHighlight();
+        },
+      });
+      for (let i = 0; i < logs.length; i++) {
+        const e = logs[i];
         const info = historySpeechInfo(record, e);
-        enqueueSpeak(e.content, info.lang, info.role, info.gender, info.country, true);
+        const item = enqueueSpeak(e.content, info.lang, info.role, info.gender, info.country, true);
+        if (item) item.seq = i + 1;
       }
     };
     detail.querySelectorAll('.historySpeak').forEach(btn => {
       btn.onclick = () => {
+        unlockAudio();
         const e = logs[Number(btn.dataset.index)];
         const info = historySpeechInfo(record, e);
         speak(e.content, info.lang, info.role, info.gender, info.country);
