@@ -13,6 +13,7 @@ import {searchEthics, listEthics, ethicsSources} from './ethics.mjs';
 import {searchTextbooks, textbookStats} from './textbook-kb.mjs';
 import {searchImages, listImages, imageKbStats, search3dModels, list3dModels, models3dStats} from './image-kb.mjs';
 import {queryOnlineMedicalKB, onlineKbStats, listOnlineArticles} from './online-kb.mjs';
+import {searchScriptNotes, listScriptNotes, scriptNotesStats} from './script-notes-kb.mjs';
 import {recordLessons, lessonsPromptBlock} from './lessons.mjs';
 import {listScripts, getScript, favoriteScript, drawScript} from './script-library.mjs';
 import {DOCTOR_STYLES, DOCTOR_TAGS, SP_PRESETS} from './personas.mjs';
@@ -318,6 +319,7 @@ async function askTutor(env, body) {
       source: e.citationText,
       citations: e.citations,
     }));
+  const scriptNoteHits = searchScriptNotes(queryJoined, {limit: 2});
   const allowOnline = body.onlineSearch !== false;
   const onlineRes = await queryOnlineMedicalKB([question, disease].filter(Boolean).join(' '), {
     allowFetch: allowOnline,
@@ -330,6 +332,7 @@ async function askTutor(env, body) {
     ...msdHits.map(h => ({...h, kind: 'msd', source: 'MSD 诊疗手册（专业版）'})),
     ...bookHits,
     ...ethicsHits,
+    ...scriptNoteHits,
     ...onlineHits,
   ];
   const answer = await tutorAnswer(env, {
@@ -353,6 +356,7 @@ async function askTutor(env, body) {
         ...(r.url ? {url: r.url} : (r.metadata?.url ? {url: r.metadata.url} : {})),
         ...(r.kind === 'ethics' ? {kind: 'ethics', id: r.id} : {}),
         ...(r.kind === 'book' ? {kind: 'book', id: r.id, metadata: r.metadata} : {}),
+        ...(r.kind === 'script_note' ? {kind: 'script_note', id: r.id, category: r.category} : {}),
         ...(r.kind === 'online' ? {kind: 'online', id: r.id, pmid: r.pmid, doi: r.doi, year: r.year, metadata: r.metadata} : {}),
       };
     });
@@ -1291,6 +1295,18 @@ async function route(request, env) {
     const forceRefresh = url.searchParams.get('refresh') === '1';
     const res = await queryOnlineMedicalKB(q, {allowFetch, forceRefresh, limit, env, signal: request.signal});
     return json({query: q, count: res.hits.length, items: res.hits, ...res});
+  }
+
+  if (routeName === 'GET /api/kb/script-notes') {
+    const q = (url.searchParams.get('q') || '').trim();
+    const dept = (url.searchParams.get('dept') || '').trim();
+    const category = (url.searchParams.get('category') || '').trim();
+    const limit = Math.max(1, Math.min(20, Number(url.searchParams.get('limit')) || 5));
+    if (!q) {
+      return json({...scriptNotesStats(), notes: listScriptNotes({category, dept})});
+    }
+    const items = searchScriptNotes(q, {dept, limit, includeReferences: category === 'reference'});
+    return json({query: q, count: items.length, items});
   }
 
   if (routeName === 'POST /api/copilot/asr') {

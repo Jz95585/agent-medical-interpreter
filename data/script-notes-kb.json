@@ -1,0 +1,474 @@
+{
+  "version": "1.0",
+  "updatedAt": "2026-12-24T09:43:12.879608+00:00",
+  "description": "从标准教学剧本中剥离的显性案例运用提示、口译伦理与跨文化教学要点、案例反思及参考文献（供后台知识库检索调用）",
+  "stats": {
+    "total": 26,
+    "byCategory": {
+      "reference": 6,
+      "reflection": 5,
+      "teaching_note": 15
+    }
+  },
+  "notes": [
+    {
+      "id": "sn_001",
+      "title": "参考文献",
+      "topic": "中医治疗慢性背痛-医疗口译员跨文化协调",
+      "dept": "中医科",
+      "actTitle": "【第四幕】与患者和朋友告别",
+      "category": "reference",
+      "content": "GB/T 43980-2024. (2024). Interpreting services in healthcare settings: Requirements for healthcare interpreters.\nInternational Medical Interpreters Association & Education Development Center, Inc. (2007). Medical Interpreting Standards of Practice (revised 2007). https://www.imiaweb.org/standards/standards.asp\nISO. (2020). Interpreting services — Healthcare interpreting — Requirements and recommendations (ISO 21998-2020).\nMayo Clinic College of Medicine and Science. (2022, June 6). Bridging the language gap: Medical students use interpreters to better connect with patients. Mayo Clinic. Retrieved December 22, 2024, from https://college.mayo.edu/about/news/news-archive/bridging-the-language-gap-medical-students-use-interpreters-to-better-connect-with-patients\nNational Council on Interpreting in Health Care. (2003, November). Guide to interpreter positioning in health care settings (Working Papers Series). National Council on Interpreting in Health Care. http://www.ncihc.org\n邓铁涛, & 郭振球. (1983). 中医诊断学 (第五版). 上海科学技术出版社.\n李照国, & 张庆荣. (2013). 中医英语 (2版). 上海科学技术出版社.\n王再谟. (2007). 中医精华丛书-中医内科学. 四川科学技术出版社.\n谢竹藩, & 谢方. (2016). 中医英语问诊900句 汉英对照. 外文出版社.",
+      "keywords": [
+        "参考文献",
+        "中医科",
+        "中医治疗慢性背痛-医疗口译员跨文化协调",
+        "中医"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《中医治疗慢性背痛-医疗口译员跨文化协调》（中医科）"
+    },
+    {
+      "id": "sn_002",
+      "title": "国际医疗与普通医疗的不同之处",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第一幕 身份信息核对",
+      "category": "teaching_note",
+      "content": "多语言服务。国际医疗机构通常提供多语言的医疗服务，以满足外国患者的需求。提供多语服务的人士包括内部译员、双语医护人员、患者自请院外专业译员。不鼓励使用患者的家人、朋友、病友。\n文化敏感性。国际医疗中强调文化敏感性，尊重不同文化背景的患者习俗。应有能力提供特定文化的饮食选择。在当地医疗体制和法律的允许下，医疗机构对医疗行为可做跨文化调整。医疗语言服务提供者可以在医生和患者之间扮演文化阐释和跨文化协调的角色，以帮助患者理解医疗系统、医学流程和治疗方案。同时，也向医生及相关医务人员传达患者的文化背景、信仰和特殊需求，以促进相互理解和医患共同决策。为处于医疗体制和语言文化双重弱势的患者赋权（郭聪，2022:172）。\n直接支付和国际保险。国际医疗中心通常与国内外多家保险公司签约，患者可直付（direct payment），无需个人报销。一些机构也接受医保或组合支付。不同保险支付方式与医疗服务授权、用药范围、医疗记录调取、保险条款中载明的待遇等有关，因此必须事先询问患者。如有商业保险卡，应复印一份。\n医疗文书翻译。具备国际医疗能力的医院，应提供英文或所需语种版本医学报告，以确保在华就医的外国患者能够理解诊断和治疗建议，回母国可继续接受治疗；赴外就医的中国患者则可持翻译成外语的报告，到事先联系好的知名医疗机构寻求更好治疗。",
+      "keywords": [
+        "国际医疗与普通医疗的不同之处",
+        "中医科",
+        "脾阳虚Spleen yang deficiency",
+        "跨文化",
+        "国际医疗",
+        "直付"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_003",
+      "title": "接待与报到",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第一幕 身份信息核对",
+      "category": "teaching_note",
+      "content": "国际医疗中，通常又具备外语能力的护理师在前台导诊或接待患者。对于预约患者，通常已经安排好了译员，译员可在约好的地点提前等待患者。对于未预约患者，则通过导诊台安排译员陪同就诊。",
+      "keywords": [
+        "接待与报到",
+        "中医科",
+        "脾阳虚Spleen yang deficiency",
+        "国际医疗"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_004",
+      "title": "身份确认",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第一幕 身份信息核对",
+      "category": "teaching_note",
+      "content": "为了确保患者安全、避免医疗差错、以及促进更好的沟通，需在以下环节确认患者身份：预约和登记、身份验证、患者腕带（住院）、影像学检查和实验室检查、药物治疗、出院。",
+      "keywords": [
+        "身份确认",
+        "中医科",
+        "脾阳虚Spleen yang deficiency"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_005",
+      "title": "医疗口译的人称",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第二幕 进入诊间前的沟通与说明",
+      "category": "teaching_note",
+      "content": "医疗情境中，语言服务提供者应当采用第一人称进行口译（Tebble, 1999; Hsieh, 2006），以建立医患直接的关系、提高沟通效率，并且更好地传达情感。但在双角色译员（通常为医院的医护人员）提供口译的情境，尤其是国际医疗情境下，经常由双语护理师带诊，由于其护理师角色也同时在为患者服务，经常出现口译时不自觉采用第三人称的情况。未经训练的口译员、双角色译员和不经常使用口译员的医生，经常容易在交流中将患者至于他者的位置——“请问问他哪里不舒服”——忽略了跟患者的直接交流。\n经过训练的专业医疗译员，会在进入诊间问诊之前（pre-session/pre-conference briefing）向患者解释自己的和功能，并教患者如何“使用口译员”。目的是推动患者积极参与医患沟通，并保护患者权益。",
+      "keywords": [
+        "医疗口译的人称",
+        "中医科",
+        "脾阳虚Spleen yang deficiency",
+        "第一人称",
+        "口译员",
+        "医疗口译",
+        "国际医疗",
+        "患者权益"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_006",
+      "title": "与患者建立信任关系",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第二幕 进入诊间前的沟通与说明",
+      "category": "teaching_note",
+      "content": "口译员应该积极倾听，并表现出同理心。如果是首次见面，可以询问患者习惯如何称呼。同时，口译员也应该积极促进患者对医护人员的信任，例如，在带患者进入诊间时，可以向患者介绍医师，并简要介绍医师在患者所在病症治疗领域的成就，以及其他患者的评价。在语言服务的全流程，应始终遵守医疗伦理，尊重患者的隐私；还应时刻关注患者需求，发现患者可能有疑问的地方，并在征求在场利益相关者同意后，帮助患者提出疑问、引导医生解决疑问。\n在国际医疗场域中，特别是医疗旅游情境，口译员或国际医疗管理岗位人员往往还担任患者或体检客户的个案管理师角色，因此也会提供旅游建议、住宿安排等服务。\n应注意，在与患者建立良好关系的过程中，必须遵守译者职业伦理，避免提供超出执业范围的服务。没有相应医疗执业资质的语言服务提供者，不能提供任何医疗行为和建议。",
+      "keywords": [
+        "与患者建立信任关系",
+        "中医科",
+        "脾阳虚Spleen yang deficiency",
+        "口译员",
+        "国际医疗",
+        "职业伦理",
+        "同理心",
+        "信任关系"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_007",
+      "title": "中医术语标准",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第三幕 诊间问诊",
+      "category": "teaching_note",
+      "content": "本案例的中医术语采用WHO国际标准中医术语（WHO international standard terminologies on traditional Chinese medicine）：https://www.who.int/publications/i/item/9789240042322。口译员应熟悉不同体系或标准系统所采用的中医术语。在需要解释时，能够用患者容易理解的语言进行解释。",
+      "keywords": [
+        "中医术语标准",
+        "中医科",
+        "脾阳虚Spleen yang deficiency",
+        "口译员",
+        "中医"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_008",
+      "title": "跨文化协调介入时机",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第三幕 诊间问诊",
+      "category": "teaching_note",
+      "content": "本案例中，由于患者是华裔，并且喜欢中医，因此对看舌象与号脉接受度好。如果是对中医药了解不多的患者，则口译员应在察觉到患者疑虑时主动介入，征求各方意见后，请医师解释原理。",
+      "keywords": [
+        "跨文化协调介入时机",
+        "中医科",
+        "脾阳虚Spleen yang deficiency",
+        "口译员",
+        "跨文化",
+        "中医"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_009",
+      "title": "脾阳虚证",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第三幕 诊间问诊",
+      "category": "teaching_note",
+      "content": "中医病证名，指脾阳虚衰，失于温运，阴寒内生，以食少、腹胀，腹痛绵绵，喜温喜按，四肢不温，面白少华或虚浮，口淡不渴，大便稀溏，甚至完谷不化，或肢体浮肿，小便短少，或白带清稀量多，舌质淡胖或有齿痕，舌苔白滑，脉沉迟无力。（出自《中医诊断学》）根据专家建议，此案例中取其中二三症状即可。学生模拟时，可练习其他症状。",
+      "keywords": [
+        "脾阳虚证",
+        "中医科",
+        "脾阳虚Spleen yang deficiency",
+        "中医",
+        "脾阳虚"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_010",
+      "title": "理中汤",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第三幕 诊间问诊",
+      "category": "teaching_note",
+      "content": "具有温中健脾、祛寒补气之功效，出自《伤寒论》，是脾胃虚寒证的常用方。",
+      "keywords": [
+        "理中汤",
+        "中医科",
+        "脾阳虚Spleen yang deficiency"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_011",
+      "title": "脾阳虚Spleen yang deficiency · 教学要点",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第三幕 诊间问诊",
+      "category": "reflection",
+      "content": "在这部分对话中，外籍患者担心中药会有长胖的副作用，译员还可以进行跨文化协调。可以替代的情节如下：\n口译员：李主任，我想询问一下患者具体的担忧可以吗？\n医生：当然了。\n口译员：(To the patient )What specific information would you like me to ask the doctor to help address your concerns?\n患者：I want to know what these herbs are for.\n口译员：我想知道这些中药的配伍和作用是什么。\n医生：理中汤出自《伤寒论》，由人参、白术、干姜、炙甘草四味药组成，具有温中助阳，回阳救逆的功效。\n口译员：Lizhong Decoction, also known as the \"Middle Regulator Decoction\", originates from the Treatise on Cold Pathogens and is composed of four medicinal herbs: ginseng, atractylodis macrocephala, which tonifies Qi and strengthens the spleen, ginger, and licorice root. It functions to warm the middle energizer, tonify Yang, and reverse the flow of Qi.\n医生：理中汤四药君臣佐使，配伍严谨。用于治疗脾胃虚寒证，还可用于治疗慢性胃肠炎、消化不良、产后虚寒、心悸气短等证。\n口译员：The four herbs in Lizhong Decoction are meticulously combined according to the君臣佐使(chief, ministerial, assistant, and guide herb) principle, which is reasonable. Beyond its traditional use for spleen-stomach deficiency syndrome, Lizhong Decoction has also been applied in the treatment of various conditions, including chronic gastritis, indigestion, cold deficiency after childbirth, palpitations and shortness of breath.\n患者：Wow, I’ve learned so much about traditional Chinese medicine from your explanation! Now I feel much more at ease.\n口译员：您解释之后，我学习到很多中医药知识，现在我也放心多了。\n口译员主动维护患者权益（patient advocacy），帮助患者消除疑虑，而非简单告知“不会长胖”。并且通过跨文化协调，在解释何为“君臣佐使”后补充说明配伍是合理的，增强患者信心。",
+      "keywords": [
+        "脾阳虚Spleen yang deficiency · 教学要点",
+        "中医科",
+        "脾阳虚Spleen yang deficiency",
+        "口译员",
+        "跨文化",
+        "患者权益",
+        "中医",
+        "脾阳虚",
+        "理中汤",
+        "君臣佐使"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_012",
+      "title": "感激与回馈",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第四幕 与患者告别",
+      "category": "teaching_note",
+      "content": "患者向口译员表达感激时，口译员应当积极回馈，形成良性互动。但是应当礼貌拒绝患者为了表达感激而准备的任何形式的礼物（不得向客户牟利），以维护工作环境的公正性。",
+      "keywords": [
+        "感激与回馈",
+        "中医科",
+        "脾阳虚Spleen yang deficiency",
+        "口译员",
+        "礼貌拒绝",
+        "礼物"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_013",
+      "title": "祝福患者",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第四幕 与患者告别",
+      "category": "teaching_note",
+      "content": "结尾口译员祝福患者“all the best”是合适的。恰当的祝福包括：\nWishing you a speedy recovery.（适用于可恢复健康的患者）\nHoping you will soon be able to return home to your loved ones.（适用于在国内短暂停留、旅游意外等患者。）\n但是应当注意，如果患者是疾病晚期，就不适合祝福早日康复，恰当的祝福包括：\nMay you find strength and peace in the days ahead.\nKnow that you are not alone in this; we are all here for you.\nI admire your courage and resilience in facing this challenge.",
+      "keywords": [
+        "祝福患者",
+        "中医科",
+        "脾阳虚Spleen yang deficiency",
+        "口译员"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_014",
+      "title": "模拟教学",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第四幕 与患者告别",
+      "category": "reflection",
+      "content": "结合视频观看、讲解并讨论完本案例后，学生组成小组进行模拟。小组内应安排医生、患者、双语护理师和口译员角色，而不能只重视口译员角色。只有真正模拟各个角色，揣摩医患译乃至国际医疗团队的所有利益相关者，学生才能明白如何成为团队一员，了解职业伦理对于医患双方的重要性，才能发展出与跨专业团队的合作能力，最终回馈到临床服务，回馈到患者。",
+      "keywords": [
+        "模拟教学",
+        "中医科",
+        "脾阳虚Spleen yang deficiency",
+        "口译员",
+        "国际医疗",
+        "职业伦理"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_015",
+      "title": "课程介绍",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第四幕 与患者告别",
+      "category": "teaching_note",
+      "content": "本案例库用于《医疗对话口译》《医学口译》等课程，可与医学知识类课程联动使用。课程采用医教协同的合作教学模式。模拟教学案例作为多模态教材，供课堂讲解、学生模仿练习与研究之用。在联动课程学习医学知识后，翻译教师通过模拟教学视频讲解国际医疗语言服务要点，并帮助学生理解医疗译者角色、译者能力、译者职业伦理、译前准备与国际标准等议题。期末考试由专家指定情境，学生模拟演练，分组编剧本、拍视频，由医教联合评分。",
+      "keywords": [
+        "课程介绍",
+        "中医科",
+        "脾阳虚Spleen yang deficiency",
+        "国际医疗",
+        "职业伦理"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_016",
+      "title": "教学建议",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第四幕 与患者告别",
+      "category": "reflection",
+      "content": "5.1 需掌握的医学知识与流程：\n5.1.1案例中涉及的医学知识：病历信息、主诉、初步诊断、治疗选项等。\n5.1.2门诊就医流程：预约和挂号、报到、问诊、医学测试和检查、诊断治疗建议、取药、随访、医疗报告打印、健康教育等。\n5.1.3 医学术语及其所处知识体系。\n诊疗知识，理解医生的诊断和治疗建议。\n5.2 语言服务与职业能力知识：\n5.2.1医疗情境双语话语：接待用语、病历信息、症状描述、病史采集、检查解释、药物处方、用药说明、健康指导等。\n5.2.2 语言服务：外语服务、口译和文书笔译的基本原则，以及知情同意视译流程等。\n5.2.3 译员职业素养：医疗语言服务标准，译员角色、能力，跨文化协调作用，职业伦理。\n5.2.4 困难情境应对：患者投诉、坏消息传递、突发事件处理、译员心理创伤。\n5.2.5服务礼仪：尊重、专业、沟通技巧、仪态仪表等，以向患者传递关怀。",
+      "keywords": [
+        "教学建议",
+        "中医科",
+        "脾阳虚Spleen yang deficiency",
+        "跨文化",
+        "职业伦理",
+        "知情同意"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_017",
+      "title": "案例拓展",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第四幕 与患者告别",
+      "category": "reflection",
+      "content": "本案例的特色和特殊之处，以及国际医疗语言服务的共性知识均在案例正文的“案例运用提示”中详细说明。本案例相关的前瞻性思考问题包括：\n请对照剧本与模拟教学视频，您认为视频中哪些地方以语言之外的模态体现了译员的同理心，以及该国际医疗机构的跨文化能力？\n您认为，案例中的国际医疗口译员，会被人工智能取代吗？\n国际医疗语言服务提供者，在中医情境下，应当如何促进中医药文化的国际传播？",
+      "keywords": [
+        "案例拓展",
+        "中医科",
+        "脾阳虚Spleen yang deficiency",
+        "口译员",
+        "医疗口译",
+        "跨文化",
+        "国际医疗",
+        "同理心",
+        "中医"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_018",
+      "title": "6.1 译员话轮控制",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第四幕 与患者告别",
+      "category": "teaching_note",
+      "content": "该案例中，医疗语言服务服务提供者设定为医院内部全职译员。口译员在个别情境中未能有效控制话轮，导致患者自述症状的描述过长，未能分次描述。由于口译员平时训练有素，仍然能够在难度较大的中医口译中维持高质量表现。但此处设计不利于学生模仿。在医疗场域中，患者安全（patient safety）为第一要务，过长的话轮容易导致误译、漏译或不准确等，损害患者权益和医疗品质，甚至引起医疗纠纷。正确的作法应为示意医生或患者停下来，由译员翻译。有经验的译员应当提前与医生和患者约定好打断话轮的眼神、点头、手势等动作。在医疗口译中，准确原则应当优先于流畅的产出，遇到不懂、不理解、未听清之处，必须停下来与医患双方确认。",
+      "keywords": [
+        "6.1 译员话轮控制",
+        "中医科",
+        "脾阳虚Spleen yang deficiency",
+        "口译员",
+        "医疗口译",
+        "患者权益",
+        "话轮控制",
+        "中医"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_019",
+      "title": "6.2 外籍标准化病人",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第四幕 与患者告别",
+      "category": "teaching_note",
+      "content": "在模拟教学中，标准化病人是一种宝贵的医学教育工具，可以帮助医学生和医师提高临床技能，改善患者的医疗结局，提升医疗品质。但是实践中能够参加标准化病人培训并考试合格的外籍患者非常少，因此本案例由经过培训的口译方向学生扮演患者，由外教打磨语言，由跨学科团队设计行为举止，以无限贴近国际医疗真实情境。同时，也将国际医疗中的普遍问题和中医情境的特殊问题设置在案例中，以达到教学成效。",
+      "keywords": [
+        "6.2 外籍标准化病人",
+        "中医科",
+        "脾阳虚Spleen yang deficiency",
+        "国际医疗",
+        "标准化病人",
+        "中医"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_020",
+      "title": "参考文献",
+      "topic": "脾阳虚Spleen yang deficiency",
+      "dept": "中医科",
+      "actTitle": "第四幕 与患者告别",
+      "category": "reference",
+      "content": "Datta, R., Upadhyay, K. K., & Jaideep, C. N. (2012). Simulation and its role in medical education. Medical Journal Armed Forces India, 68(2), 167-172.\nHsieh, E. (2006). Understanding medical interpreters: Reconceptualizing bilingual health communication. Health Communication, 20(2), 177–186.\nKiraly, D. (2005). Project-based learning: A case for situated translation. Meta, 50(4), 1098-1111.\nRisku, H. (2002). Situatedness in translation studies. Cognitive systems research, 3(3), 523-533.\nTebble, H. (1999). The tenor of consultant physicians: Implications for medical interpreting. The Translator, 5(2), 179–200.\n郭聪. (2022). 翻译教育专业化转向的行动研究. 台北: 书林出版社.\n郭聪, & 杨承淑. (2021). 国际医疗语言服务能力的扎根理论研究. 翻译季刊, (99), 13-44.\n任文. (2020). 新时代语境下翻译伦理再思. 山东外语教学, 41(3), 12-22.\n王传英, & 赵琳. (2011). 依托影视字幕翻译开展案例教学. 外国语文, (4), 109-113.\n王鲁芬(主编). (2002). 中医诊断学(李照国&鲍白,译). 上海: 上海中医药大学出版社.\n姚斌, & 任文. (2018). 将案例法引入口译课堂——以\"口译忠实(诚)观\"教学为例. 中国外语教育, (2), 20-25+84-85.\n于秀华,王希,胡思宇 & 程航.(2022).基于CNKI中文数据库的医学模拟教学研究热点及趋势可视化分析.卫生职业教育(24),153-156.doi:10.20037/j.issn.1671-1246.2022.24.54.\n朱巧莲. (2022). 课程思政视阈下的口译教学. 上海翻译, (1), 70-74+95.\n张政, & 张少哲. (2012). 真项目真实践真环境真体验——基于北京师范大学MTICAT案例教学的探索与实践. 中国翻译, (2), 43-46.",
+      "keywords": [
+        "参考文献",
+        "中医科",
+        "脾阳虚Spleen yang deficiency",
+        "国际医疗",
+        "中医"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《脾阳虚Spleen yang deficiency》（中医科）"
+    },
+    {
+      "id": "sn_021",
+      "title": "参考文献",
+      "topic": "慢阻肺",
+      "dept": "呼吸内科",
+      "actTitle": "场景10: 候诊室内 下午 内景",
+      "category": "reference",
+      "content": "《慢性阻塞性肺疾病》常见病医学科普丛书，徐艳玲\n《2020年慢性阻塞性肺疾病全球倡议》李正欢,张晓云,陈杨,宋雪利,秦中明,李红\n《COPD诊断、治疗与预防全球策略》指南解读（一）——稳定期药物管理[J].中国全科医学,2021,24(08):923-929.\n李正欢,张晓云,陈杨,宋雪利,刘昕.基于2021年GOLD《COPD诊断、治疗与预防全球策略》解析慢性阻塞性肺疾病稳定期非药物管理策略[J].中国全科医学,2022,25(02):131-138.\n附录\n附录一 中山大学附属第五医院肺功能检查申请单\n医院地址：珠海市香洲区梅华东路52号                     医院电话：XXX\n姓名：Kellen\n住院/门诊号：\n检测时间：2021-12-02 15:45\n性别：女\n身高：160.0cm\n出生日期：1976-XX-XX\n体质量：XXkg\n种族：XX\n年龄：45岁\n申请原因：呼吸困难查因\n申请科室：呼吸内科门诊\n申请医师：张薇\n附录二 中山大学附属第五医院肺功能检查申请单\n医院地址：珠海市香洲区梅华东路52号                     医院电话：XXX\n姓名：Kellen\n住院/门诊号：\n检测时间：2021-12-02 15:45\n性别：女\n身高：160.0cm\n出生日期：1976-XX-XX\n体质量：XXkg\n种族：XX\n年龄：45岁\n室温：26℃\n室压：762 mmHg\n吸烟史：20年，3~4支/天\nSpO2：95%\n申请原因：呼吸困难查因\n近期支气管扩张剂用药史：无\n选用预计值：XXX\n申请科室：呼吸内科门诊\n申请医师：张薇\n附录三 中山大学附属第五医院肺功能检查报告\n医院名称：中山大学附属第五医院\n电话号码：XXX\n姓名：Kellen\n测试号：XXX\n年龄：45岁\n性别：女\n身高：160.0cm\n体质量：XXkg\n测试时间：2021-12-02 15:11\n吸烟史：20年，3~4支/天\n近期支气管扩张剂用药史：无\n指标\nPred\nLLN\nBEST\n%Pred\nFVC(L)\n4.1\n3.2\n78.05\nFEV1(L)\n2.9\n1.8\n62.07\nFEV1/FVC\n0.71\n0.56\n78.87\n测量次数：5\nFEV1质控：A\nFVC质控：A\n结论：中度阻塞性通气功能障碍\n签名：杨梅  2021-12-02\n附录四 中山大学附属第五医院支气管舒张试验报告\n舒张前\n舒张后\n指标\n基础值\n%Pred\n最佳改善值\n最佳改善率%\nP1\nP2\nP3\nFVC(L)\n3.2\n78.0\n0.13\n4.06\n3.31\n3.31\n3.33\nFEV1(L)\n1.8\n60.6\n0.12\n6.67\n1.83\n1.92\n1.90\nFEV1/FVC\n0.56\n72.6\n0.08\n14.29\n0.61\n0.62\n0.64\n技师意见：\n1. 24小时内无支气管舒张剂等药物使用史。\n2. 通过雾化罐给予400μg沙丁胺醇，15min后FEV1增加小于200ml，绝对值增加小于200ml。\n3. 检查质量：舒张前：FEV1：A级；FVC：A级。舒张后：FEV1：A级；FVC：A级。\n签名：魏冰  2021-12-02\n医师意见：\n1. 中度阻塞性通气功能障碍。\n2. 支气管舒张试验阴性。\n签名：XXX  2021-12-02\n附录五 中山大学附属第五医院X光胸片结果\n结果：无异常，排除肺部并发症及与其他肺疾病(如肺结核、肺癌及间质性肺病等)。\n附录六 中山大学附属第五医院血常规结果\n结果：排除感染可能。",
+      "keywords": [
+        "参考文献",
+        "呼吸内科",
+        "慢阻肺",
+        "肺功能",
+        "COPD"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《慢阻肺》（呼吸内科）"
+    },
+    {
+      "id": "sn_022",
+      "title": "医疗口译肢体接触与角色边界原则",
+      "topic": "急性心梗",
+      "dept": "心血管内科",
+      "actTitle": "第三幕 坏消息的沟通",
+      "category": "teaching_note",
+      "content": "此处删除了负样本中译员与患者或家属产生肢体接触的情节。根据美国多家医疗口译员协会规定，译员应避免不当肢体接触。在我们的教学中，应采取以下核心原则：区分“帽子”，保持透明。",
+      "keywords": [
+        "医疗口译肢体接触与角色边界原则",
+        "心血管内科",
+        "急性心梗",
+        "口译员",
+        "医疗口译",
+        "肢体接触"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《急性心梗》（心血管内科）"
+    },
+    {
+      "id": "sn_023",
+      "title": "参考文献",
+      "topic": "急性心梗",
+      "dept": "心血管内科",
+      "actTitle": "第四幕：译者心灵创伤处理",
+      "category": "reference",
+      "content": "[1] \"Cardiopulmonary resuscitation (CPR): First aid.\" from https://www.mayoclinic.org/first-aid/first-aid-cpr/basics/art-20056600Accessed 31 December, 2023\n[2] 开启生命绿色通道！中大五院成功救治一名急性心梗外籍船员\nhttps：//static.nfapp.southcn.com/content/201907/12/c2413832.html?group_id=1\n[3]Walter F. Baile, Robert Buckman, Renato Lenzi, Gary Glober, Estela A. Beale, Andrzej P. Kudelka, SPIKES—A Six-Step Protocol for Delivering Bad News: Application to the Patient with Cancer, The Oncologist, Volume 5, Issue 4, August 2000, Pages 302–311, https://doi.org/10.1634/theoncologist.5-4-302\n[4] Naik SB. Death in the hospital: Breaking the bad news to the bereaved family. Indian J Crit Care Med. 2013 May;17(3):178-81. doi: 10.4103/0972-5229.117067. PMID: 24082616; PMCID: PMC3777373.\n[5]Andrew Farb, Anita L. Tang, Allen P. Burke, Laura Sessums, Youhui Liang and Renu Virmani, Sudden Coronary Death: Frequency of Active Coronary Lesions, Inactive Coronary Lesions, and Myocardial Infarction. Circulation. 1995;92:1701–1709\n[6]Geiling, Angelika et al. “Mental Health and Work Experiences of Interpreters in the Mental Health Care of Refugees: A Systematic Review.” Frontiers in psychiatry vol. 12 710789. 18 Oct. 2021, doi:10.3389/fpsyt.2021.710789\nhttps：//www.ncbi.nlm.nih.gov/pmc/articles/PMC8558553/\n[7]珠澳心身健康跨学科合作联盟在中大五院成立\nhttps：//mp.weixin.qq.com/s/BcwEeEDdMVo4aV0_UrGu4w\n[8]涂海燕，侯燕，王葵等.抗击新型冠状病毒肺炎一线护士睡眠质量、 焦虑情况及其与工作环境的相关性研究[J].中国护理管理，2020，20（6）：857-860.",
+      "keywords": [
+        "参考文献",
+        "心血管内科",
+        "急性心梗"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《急性心梗》（心血管内科）"
+    },
+    {
+      "id": "sn_024",
+      "title": "参考资料",
+      "topic": "扩张型心肌病",
+      "dept": "心血管内科",
+      "actTitle": "第五幕：诊后互动、准备入院",
+      "category": "reference",
+      "content": "参考内容\n出处\n具体流程、剧本格式\n上一届师兄师姐剧本资料\nhttps：//www.zhihu.com/question/21143734\n剧本原型、相关查证\nhttps：//www.medsci.cn/article/show_article.do?id=f90f19e45876\n美托洛尔的停药要求：\nhttps：//m.baidu.com/bh/m/detail/sv_2085395813313131369\n诊间问诊细节查证\n心脏听诊\nhttps：//www.msdmanuals.cn/professional/cardiovascular-disorders/approach-to-the-cardiac-patient/cardiac-auscultation\nhttps：//www.msdmanuals.cn/home/heart-and-blood-vessel-disorders/diagnosis-of-heart-and-blood-vessel-disorders/medical-history-and-physical-examination-for-heart-and-blood-vessel-disorders\nhttps：//www.bilibili.com/video/BV1Fy4y1g78K/?spm_id_from=333.788.recommend_more_video.0\n夜间阵发性呼吸困难：\nhttp：//www.a-hospital.com/w/%E9%98%B5%E5%8F%91%E6%80%A7%E5%A4%9C%E9%97%B4%E5%91%BC%E5%90%B8%E5%9B%B0%E9%9A%BE\n反跳现象：\nhttps：//en.wikipedia.org/wiki/Rebound_effect\n美托洛尔用药要求：https://zh.wikipedia.org/wiki/%E7%BE%8E%E6%89%98%E6%B4%9B%E5%B0%94\nCRT-D资料参考\nhttps：//www.medtronic.com/cn-zh/yourhttps://www.medtronic.com/cn-zh/your--health/treatments-therapies/crt-devices.html\nhttps：//www.pumch.cn/detail/12358.html\nhttp：//xm.cnr.cn/xwpd/zjxm/200806/t20080624_504951255.html\nhttps：//www.120ask.com/question/38953050.htm\nhttps：//www.zhihu.com/question/442704855\n住院指南\n中山大学第五附属医院官网-就医指南：\nhttp：//www.zsufivehos.com/index.php?do=jyznlist&ac=info&cid=1668\nhttps：//mr.baidu.com/r/wajaKN8nHG?f=cp&u=0b05c4f4e4632eba\n叙事医疗\n郭莉萍教授于第五届亚洲医学人文菁英训练营讲座发言\n郭莉萍教授《什么是叙事医学》：\nhttp：//www.zjujournals.com/med/CN/10.3785/j.issn.1008-9292.2019.10.01",
+      "keywords": [
+        "参考资料",
+        "心血管内科",
+        "扩张型心肌病",
+        "叙事医学",
+        "叙事医疗",
+        "听诊"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《扩张型心肌病》（心血管内科）"
+    },
+    {
+      "id": "sn_025",
+      "title": "剧本撰写反思总结",
+      "topic": "扩张型心肌病",
+      "dept": "心血管内科",
+      "actTitle": "第五幕：诊后互动、准备入院",
+      "category": "reflection",
+      "content": "程思嘉\n在写预约问诊这一块时，第一个是要多加注意相关医院程序，从如何预约、需要的证件、外籍病人程序不同之处等都需要查证。同时剧本情节内容也要通情达理，一开头需要给人进入整个故事的流畅感，但不宜字数过多，程序繁琐，这是初稿的缺点，小组二稿讨论之后删减至简洁明了的风格。另外，各人物的背景信息也要初步建立，为后文打下基础。\n戴安琪\n在导诊接待这一部分的剧本撰写时，我借鉴了上一届学姐的剧本流程。译员和患者直接面对面对话的第一个场景，需要通过对话体现双方的良好互动，建立信任关系的过程，并为接下来的问诊和医患互动打下基础，译员对待病患态度要端正，谈话举止要得体，懂得换位思考，有服务意识，并尊重患者的隐私权等等；同时译员和患者及家属双方地位平等，因此译者和病患的站位、姿态也应体现平等意识。此外，叙事医学的部分也应该自然融合进对话里。\n陈小惠\n诊间问诊是诊疗中的重要环节，要如何体现医生慢慢深入了解患者的病情，站在患者的角度与患者对话沟通，是这一部分的重点。问诊过程中，涉及的专业诊疗知识都需要查证，如扩张型心肌病症状的具体体现、医生如何为患者听诊和量血压等等。同时在撰写过程中，我也在思考如何将叙事医学融合进问诊环节，进而体现医生对患者的人文关怀，创造良好的医患关系。我主要参考了上一届学长学姐剧本的问诊环节。课后播放的问诊视频中各位教授医生都问得十分详细，让我知道了问诊环节要尽可能详尽细致地询问患者的病症。\n胡琪\n在写分析检查和治疗教育这一部分时，我主要参考了原病例里的检查结果和治疗措施，然后根据检查结果里的数值，在网上搜索了资料，把原来的检查结果用比较通俗易懂的话表达。在CRT-D手术上，我也在谷歌里搜索到了一些关于这个手术的原理和注意事项等，并加入到了对话之中在这一场景的撰写中，我认为最需要注意的就是如何把患者的病情解释清楚，并详细解释治疗方案以供患者选择。一提到手术，患者都会对此感到恐惧和害怕，这个时候就需要解释清楚手术的必要性、风险、和原理，让病人自己做出判断。此外，也要随时关注患者的心理状态，根据患者的接受程度来调整说话的方式。\n杜春艳\n在诊后互动、准备入院这一部分，我考虑到了叙事医学，以及对入院流程进行查证。叙事医学主要体现在护士放缓脚步与患者同步、面带笑意、护士表达对患者的关心和嘱托，其中“我会给您一本英文健康手册”是参考了上一届师姐们的剧本，兼具了专业性。关于入院流程，我在中大五院的官网上查到了该流程，又在网上找到了外国患者住院所需的证件，但由于剧本拍摄时长有限，将这部分删掉了，但是我学到了遇到不确定的内容要进行查证，不能想当然。",
+      "keywords": [
+        "剧本撰写反思总结",
+        "心血管内科",
+        "扩张型心肌病",
+        "信任关系",
+        "叙事医学",
+        "听诊"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《扩张型心肌病》（心血管内科）"
+    },
+    {
+      "id": "sn_026",
+      "title": "参考文献及网站",
+      "topic": "肾结石",
+      "dept": "泌尿外科",
+      "actTitle": "第四幕：术前谈话（知情同意）&术后说明",
+      "category": "reference",
+      "content": "[1] 泌尿系结石. 默沙东诊疗手册医学专业人士版. https://www.msdmanuals.cn/professional/genitourinary-disorders/urinary-calculi/urinary-calculi#v38123820_zh\n[2] Pearle, M. S., et. al. Medical management of kidney stones: AUA guideline. The Journal of urology, 192(2), 316–324. https://doi.org/10.1016/j.juro.2014.05.006\n[3] Oxalate (oxalic acid) content of 750+ foods, with numbers from university and government sources (有关食品中的草酸含量). Oxalate.org. https://oxalate.org/\n[4] Percussion of the Kidneys - Clinical Examination. YouTube (在美国获得执照的健康专业人士的频道). https://www.youtube.com/watch?v=obIdJsgi_gs\n[5] Abdominal Examination - OSCE Guide (old version). YouTube (在英国的专业健康执业人士运营的频道). https://www.youtube.com/watch?v=QO8r_xqamyc\n[6] Kidney Percussion Test Video: Michael Fink | MedBridge. YouTube (该视频主要借鉴叩诊的相关表述). https://www.youtube.com/watch?v=4HNCLLozdVU\n[7] 梗阻性尿道疾病. 默沙东诊疗手册医学专业人士版. https://www.msdmanuals.cn/professional/genitourinary-disorders/obstructive-uropathy/obstructive-uropathy#v1052461_zh\n[8] Extracorporeal Shock Wave Lithotripsy (ESWL). Department of Urology, College of Medicine, University of Florida. https://urology.ufl.edu/patient-care/stone-disease/procedures/extracorporeal-shock-wave-lithotripsy-eswl/\n[9] Extracorporeal Shock Wave Lithotripsy (ESWL). Johns Hopkins Medicine. https://www.hopkinsmedicine.org/health/conditions-and-diseases/kidney-stones/extracorporeal-shock-wave-lithotripsy-eswl\n[10] Extracorporeal Shock Wave Lithotripsy (ESWL). YouTube (经过认证的美国医院). https://www.youtube.com/watch?v=Z-w1qo8ZtcI\n[11] Treatment: Kidney stones. NHS. https://www.nhs.uk/conditions/kidney-stones/treatment/\n[12] Mitterberger, M., et al. Sonographic detection of renal and ureteral stones: value of the twinkling sign. International Braz J Urol, 35(5), 532–541. https://doi.org/10.1590/S1677-55382009000500004\n此外，剧本中术前谈话（知情同意）的流程借鉴了戴英波教授的课件。除课上四位老师的修改意见和建议外，整体的问诊流程优化也得到了林红护士长的帮助，并且同另外两位老师就诊疗的选择（医生直接建议还是让患者选择）、叩诊的基本动作等内容进行了咨询。在此一并表示感谢！",
+      "keywords": [
+        "参考文献及网站",
+        "泌尿外科",
+        "肾结石",
+        "知情同意"
+      ],
+      "source": "标准教学剧本后台讲解库 · 《肾结石》（泌尿外科）"
+    }
+  ]
+}

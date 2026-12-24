@@ -341,7 +341,6 @@ async function init() {
   $('#libBack').onclick = () => { $('#libDetail').hidden = true; $('#libDetail').innerHTML = ''; $('#libList').hidden = false; };
   $('#libDraw').onclick = () => drawAndOpen();
   $('#libScope').onchange = () => loadScriptList();
-  $('#libKind').onchange = () => loadScriptList();
   $('#submitBtn').onclick = submitTranslation;
   $('#askSend').onclick = sendAsk;
   $('#askClear').onclick = () => {
@@ -2831,7 +2830,7 @@ function setChatFlow(visible) {
 }
 
 function libFilters() {
-  const q = new URLSearchParams({scope: $('#libScope').value, kind: $('#libKind').value});
+  const q = new URLSearchParams({scope: $('#libScope').value});
   if ($('#libDept').value.trim()) q.set('dept', $('#libDept').value.trim());
   return q;
 }
@@ -2928,7 +2927,7 @@ async function loadScriptList() {
     list.innerHTML = data.scripts.map(s => `
       <div class="libCard" data-id="${encodeURIComponent(s.id)}">
         <div class="libTitle">${s.title}</div>
-        <div class="libMeta">${s.quality ? '🏅 优质剧本' : (s.scope === 'favorite' ? '⭐ 用户收藏' : '📚 标准剧本')}${s.dept ? ' · ' + s.dept : ''} · ${s.kind === 'negative' ? '负样本（对照）' : '正样本'} · ${s.actCount} 幕 ${s.lineCount} 句 · 译员句 ${s.interpreterLines}${s.favorites > 1 ? ' · 收藏 ' + s.favorites + ' 次' : ''}</div>
+        <div class="libMeta">${s.quality ? '🏅 优质剧本' : (s.scope === 'favorite' ? '⭐ 用户收藏' : '📚 标准剧本')}${s.dept ? ' · ' + s.dept : ''} · ${s.actCount} 幕 ${s.lineCount} 句 · 译员句 ${s.interpreterLines}${s.favorites > 1 ? ' · 收藏 ' + s.favorites + ' 次' : ''}</div>
         <div class="libActions"><button class="ghost libRead">📖 阅读</button><button class="ghost libReplay" ${s.interpreterLines ? '' : 'disabled'}>🎙 重放练习</button></div>
       </div>`).join('');
     list.querySelectorAll('.libCard').forEach(card => {
@@ -2963,8 +2962,8 @@ async function openScript(id, replay) {
   // 标准剧本按幕组织；收藏剧本单幕平铺
   const acts = sc.acts || [{title: sc.title || '剧本内容', lines: sc.lines || []}];
   detail.innerHTML = `
-    <h3 class="libHead">${sc.title} <span class="libScopeTag">${sc.quality ? '🏅 优质剧本' : (sc.scope === 'favorite' ? '⭐ 用户收藏' : '📚 标准剧本（正文本）')}</span></h3>
-    <p class="desc">${sc.dept || ''}${sc.topic ? ' · ' + sc.topic : ''} · 共 ${acts.length} 幕 · 译员句 ${sc.interpreterLines}${sc.kind === 'negative' ? ' · 本篇为负样本，供正负对照学习' : ''}</p>
+    <h3 class="libHead">${sc.title} <span class="libScopeTag">${sc.quality ? '🏅 优质剧本' : (sc.scope === 'favorite' ? '⭐ 用户收藏' : '📚 标准剧本')}</span></h3>
+    <p class="desc">${sc.dept || ''}${sc.topic ? ' · ' + sc.topic : ''} · 共 ${acts.length} 幕 · 译员句 ${sc.interpreterLines}</p>
     <div class="libReplayBar"><button id="replayBtn" class="primary" ${sc.interpreterLines ? '' : 'disabled'}>🎙 开始重放练习（译员句逐句翻译）</button><span class="desc">重放时：其他角色台词逐句展示，遇到译员台词由你翻译，提交后对照剧本原答案并按量规评分。</span></div>
     <div id="libActs">${acts.map((a, i) => `
       <div class="libAct"><h4>${a.title || ('第' + (i + 1) + '幕')}</h4>

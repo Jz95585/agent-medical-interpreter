@@ -10,9 +10,24 @@ const SAMPLES_FILE = path.join(ROOT, 'src', 'sample-scripts.json');
 const FAVORS_FILE = process.env.FAVORITES_FILE || path.join(ROOT, 'output', '.favorites.json');
 const QUALITY_FAVORITE_MIN = 3; // 需求方确认：同一剧本收藏数达到 3 次即视为优质
 
+const TITLE_TAG_RE = /[（(\[【]\s*(?:正样本|负样本|附讲解)\s*[）)\]】]/g;
+
+function cleanScriptTitle(title) {
+  return String(title || '').replace(TITLE_TAG_RE, '').replace(/\s{2,}/g, ' ').trim();
+}
+
 function readSamples() {
   try {
-    return JSON.parse(fs.readFileSync(SAMPLES_FILE, 'utf8')).scripts || [];
+    const raw = JSON.parse(fs.readFileSync(SAMPLES_FILE, 'utf8')).scripts || [];
+    // 剧本研练模式只保留正样本，屏蔽负样本并清理标题中的【正样本】/（附讲解）字样
+    return raw
+      .filter(s => s && s.kind !== 'negative')
+      .map(s => ({
+        ...s,
+        kind: 'positive',
+        title: cleanScriptTitle(s.title),
+        topic: cleanScriptTitle(s.topic),
+      }));
   } catch {
     return [];
   }
@@ -49,7 +64,7 @@ function listScripts({dept, kind, scope} = {}) {
     })));
   }
   if (dept) list = list.filter(s => s.dept === dept);
-  if (kind) list = list.filter(s => s.kind === kind);
+  if (kind === 'negative') return []; // 剧本研练模式不提供负样本
   if (scope === 'quality') list = list.filter(s => s.quality);
   return list;
 }
