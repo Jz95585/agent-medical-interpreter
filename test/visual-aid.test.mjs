@@ -5,6 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {startServer, post} from './helpers.mjs';
+import {searchImages, search3dModels} from '../src/image-kb.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -138,4 +139,33 @@ test('前端三方共享图鉴视图与大图灯箱结构完整', () => {
   assert.ok(html.includes('id="visualAidDock"') && html.includes('id="visualModal"'));
   assert.ok(html.includes('id="copilotVisualList"') && html.includes('id="vmExplainZh"') && html.includes('id="vmExplainEn"'));
   assert.ok(js.includes("case 'visual_aid':") && js.includes('function pushVisualAids') && js.includes('function openVisualModal'));
+});
+
+test('对话配图 RAG 相关性门控：泌尿外科提腰痛/X光/CT/超声绝不误唤起骨科膝关节、妇科超声或口腔/眼科CT', () => {
+  // 1) 泌尿外科讨论腰痛、背痛、X光、CT：绝不能唤起膝关节骨关节炎、腰椎间盘突出、腮腺瘤或视网膜母细胞瘤
+  const uroCases = [
+    '我右侧腰痛很厉害，昨晚就开始背痛了',
+    '我右侧腰痛，先拍个X光片或者做个CT检查看看',
+    '您做过X光或者CT检查吗，我先给您拍个片子看看结石位置',
+  ];
+  for (const q of uroCases) {
+    const imgs = searchImages(q, {dept: '泌尿外科', limit: 3, minScore: 16, strictDept: true});
+    const m3ds = search3dModels(q, {dept: '泌尿外科', limit: 2, minScore: 18, strictDept: true});
+    assert.ok(!imgs.some(x => /膝关节|骨关节炎|腰椎|腮腺|视网膜|子宫|卵巢/.test(x.title)), `泌尿外科语句「${q}」误唤起跨科配图：${imgs.map(x => x.title).join('、')}`);
+    assert.ok(!m3ds.some(x => x.id === '3d_knee' || x.id === '3d_uterus'), `泌尿外科语句「${q}」误唤起跨科 3D 模型：${m3ds.map(x => x.title).join('、')}`);
+  }
+
+  // 2) 泌尿外科提及“超声显示右侧肾结石”：只唤起泌尿相关配图/3D，绝不误弹妇科子宫/卵巢超声
+  const uroStone = searchImages('您的超声显示右侧肾结石，平时排尿痛不痛？', {dept: '泌尿外科', limit: 3, minScore: 16, strictDept: true});
+  assert.ok(uroStone.some(x => /肾|输尿管/.test(x.title)), '应精准召回肾/输尿管配图');
+  assert.ok(!uroStone.some(x => /子宫|卵巢|妇科/.test(x.title)), '不得误唤起妇科超声图：' + uroStone.map(x => x.title).join('、'));
+
+  // 3) 内分泌科讨论糖尿病胰岛素+视力模糊：只命中胰腺/胰岛，不串台甲状腺眼病
+  const endo = searchImages('我血糖高，需要打胰岛素，平时视力有点模糊', {dept: '内分泌科', limit: 3, minScore: 16, strictDept: true});
+  assert.ok(endo.some(x => /胰腺|胰岛/.test(x.title)));
+  assert.ok(!endo.some(x => /甲状腺|角膜|眼球/.test(x.title)), '不得误弹甲状腺眼病/眼科图：' + endo.map(x => x.title).join('、'));
+
+  // 4) 骨科明确讨论膝关节骨关节炎与全膝置换：正常精准命中膝关节配图与 3D 膝关节
+  const ortho = searchImages('患者膝关节骨关节炎明显，准备评估人工全膝关节置换术后X线', {dept: '骨科', limit: 3, minScore: 16, strictDept: true});
+  assert.ok(ortho[0]?.title.includes('膝关节骨关节炎'), '骨科应精准命中膝关节骨关节炎配图');
 });

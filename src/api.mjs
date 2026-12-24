@@ -115,12 +115,13 @@ function triggerVisualAids(state, text, max = 1) {
   const hits = searchImages(text, {
     dept,
     limit: max,
-    minScore: 14,
+    minScore: 16,
     excludeIds: shown,
+    strictDept: true,
   });
   const shown3dCount = shown.filter(id => String(id).startsWith('3d_')).length;
   const m3dHits = shown3dCount < 2
-    ? search3dModels(text, {dept, limit: 1, minScore: 18, excludeIds: shown})
+    ? search3dModels(text, {dept, limit: 1, minScore: 18, excludeIds: shown, strictDept: true})
     : [];
   const combined = [...hits, ...m3dHits];
   if (!combined.length) return [];
@@ -1204,8 +1205,8 @@ async function route(request, env) {
     const matchTarget = correctedText || rawText;
     const terms = matchTerms(matchTarget, {dept, role, limit: Number(body.limit) || 8, enableFuzzy});
     const excludeImageIds = Array.isArray(body.excludeImageIds) ? body.excludeImageIds : [];
-    const imgHits = searchImages(matchTarget, {dept, limit: 2, minScore: 14, excludeIds: excludeImageIds});
-    const m3dHits = search3dModels(matchTarget, {dept, limit: 1, minScore: 16, excludeIds: excludeImageIds});
+    const imgHits = searchImages(matchTarget, {dept, limit: 2, minScore: 16, excludeIds: excludeImageIds, strictDept: true});
+    const m3dHits = search3dModels(matchTarget, {dept, limit: 1, minScore: 18, excludeIds: excludeImageIds, strictDept: true});
     const visualAids = [...m3dHits, ...imgHits].slice(0, 3);
     return json({terms, visualAids, rawText, correctedText, corrections, glossarySize: glossarySize(), stats: glossaryStats()});
   }
