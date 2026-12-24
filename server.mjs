@@ -85,9 +85,11 @@ http.createServer(async (req, res) => {
     stream.on('error', () => res.destroy());
     stream.pipe(res);
   } catch (e) {
+    // 客户端主动取消/切页/停播或代理断连触发的 AbortError 属正常流控，不记为服务端崩溃
+    if (ctrl.signal.aborted || e?.name === 'AbortError' || res.destroyed) return;
     console.error('[server]', req.method, req.url, e);
     if (!res.headersSent) res.writeHead(500, {'Content-Type': 'application/json'});
-    res.end('{"error":"请求未完成"}');
+    if (!res.writableEnded) res.end(res.headersSent ? undefined : '{"error":"请求未完成"}');
   }
 }).listen(port, bindHost, () => {
   console.log('Agent Medical Interpreter Demo  http://127.0.0.1:' + port + `（监听 ${bindHost}）`);
