@@ -34,6 +34,7 @@ test('演练结束后导出的 docx 使用会话中的译员名', async t => {
   const buf = Buffer.from(await docx.arrayBuffer());
 
   // docx 为存储型 ZIP，document.xml 未压缩，可直接在字节中查找文本
-  assert.ok(buf.includes(Buffer.from('王译员', 'utf8')), '导出的剧本应包含会话中的译员名');
+  assert.ok(buf.includes(Buffer.from('Claire', 'utf8')), '导出的剧本应包含会话中的职业译员称谓（默认 Claire）');
+  assert.ok(!buf.includes(Buffer.from('王译员', 'utf8')), '不应再出现“王译员”等机械化称谓');
   assert.ok(!buf.includes(Buffer.from('口译员：口译员', 'utf8')), '不应回落成默认占位名');
 });

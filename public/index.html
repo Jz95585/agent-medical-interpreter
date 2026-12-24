@@ -137,6 +137,18 @@
       </div>
     </label>
 
+    <label class="field" id="interpreterNameField">译员称谓（可自定义英文名或中文名）
+      <input id="interpreterName" list="interpreterNameList" maxlength="24" placeholder="如：Claire、Alex、林清（留空默认 Claire）">
+      <datalist id="interpreterNameList">
+        <option value="Claire"></option>
+        <option value="Alex"></option>
+        <option value="Mia"></option>
+        <option value="Kevin"></option>
+        <option value="林清"></option>
+        <option value="陈安"></option>
+      </datalist>
+    </label>
+
     <label class="field" id="scoringField">评分方式（模式3）
       <select id="scoringMode">
         <option value="ai">AI 评分</option>
@@ -444,6 +456,6 @@
 </div>
 
 <script type="module" src="vendor/model-viewer.min.js"></script>
-<script src="app.js?v=20261219h"></script>
+<script src="app.js?v=20261224a"></script>
 </body>
 </html>

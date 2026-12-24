@@ -74,6 +74,13 @@ function newSessionId() {
   return 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
+const DEFAULT_INTERPRETER_NAME = 'Claire';
+
+function sanitizeInterpreterName(raw) {
+  const s = String(raw || '').replace(/[\r\n\t<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 24);
+  return s || DEFAULT_INTERPRETER_NAME;
+}
+
 function makeState(settings) {
   const sc = getScenario(settings.scenario);
   return {
@@ -85,7 +92,7 @@ function makeState(settings) {
         ? (settings.params && settings.params.department) || '泌尿外科'
         : '国际门诊前台',
     },
-    interpreter: {name: '王译员'},
+    interpreter: {name: sanitizeInterpreterName(settings.params?.interpreterName)},
     log: [],          // {role:'doctor'|'patient'|'interpreter', dir?:'to_patient'|'to_doctor', content}
     scores: [],       // judge 结果
     humanScores: [],
@@ -404,7 +411,8 @@ async function runIntakeOpen(env, state, signal, send, intakePath) {
   }
   const open = await interpreterIntakeOpen(env, state, {reception: openOriginal}, signal);
   send?.({type: 'message', round: 0, speaker: 'interpreter', dir: 'to_patient', lang: state.patientInfo.language, text: open.content});
-  return {original: openOriginal ? intakeReceptionTask(openOriginal) : intakeOpenTask(), content: open.content}; // 开场话轮的评分"原话"：完整接入任务（含引荐词与自我介绍/核身要求）
+  const interpName = state.interpreter?.name || DEFAULT_INTERPRETER_NAME;
+  return {original: openOriginal ? intakeReceptionTask(openOriginal, interpName) : intakeOpenTask(interpName), content: open.content}; // 开场话轮的评分"原话"：完整接入任务（含引荐词与自我介绍/核身要求）
 }
 
 async function runIntakeBranch(env, state, signal, send) {
@@ -456,7 +464,7 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
       noInterpreter,
     });
     state.tracker = tracker;
-    send({type: 'info', patientInfo: state.patientInfo, noInterpreter});
+    send({type: 'info', patientInfo: state.patientInfo, noInterpreter, interpreterName: state.interpreter.name});
 
     if (noInterpreter) {
       send({type: 'status', label: `检测到医患均使用${state.patientInfo.language}：无需口译员介入，已自动切换为医患直接对话模式`});
@@ -601,14 +609,15 @@ async function drillStart(env, body) {
   let first = null;
   let openOriginal;
   let intakeHint;
+  const interpName = state.interpreter.name;
   if (intakePath === 'reception') {
     const rec = await receptionistTurn(env, state, undefined);
     first = {speaker: 'receptionist', lang: settings.doctorLanguage, text: rec.content, round: 0};
-    openOriginal = intakeReceptionTask(rec.content);
-    intakeHint = `诊前接入：请把前台的话翻译给患者（${state.patientInfo.language}），并在译文后自然接上自我介绍（你是今天的医疗口译员）、核对患者姓名与出生日期、询问是否使用过医疗口译服务。`;
+    openOriginal = intakeReceptionTask(rec.content, interpName);
+    intakeHint = `诊前接入：请把前台的话翻译给患者（${state.patientInfo.language}），并在译文后自然接上自我介绍（你是今天的医疗口译员，可引导患者称呼你为「${interpName}」，如 “You can call me ${interpName}.”）、核对患者姓名与出生日期、询问是否使用过医疗口译服务。`;
   } else {
-    openOriginal = intakeOpenTask();
-    intakeHint = `诊前接入：请用${state.patientInfo.language}向患者迎候（可请落座或边走边聊）、自我介绍（你是今天的医疗口译员）、核对姓名与出生日期、询问是否使用过医疗口译服务。`;
+    openOriginal = intakeOpenTask(interpName);
+    intakeHint = `诊前接入：请用${state.patientInfo.language}向患者迎候（可请落座或边走边聊）、自我介绍（你是今天的医疗口译员，可引导患者称呼你为「${interpName}」，如 “You can call me ${interpName}.”）、核对姓名与出生日期、询问是否使用过医疗口译服务。`;
   }
 
   const id = newSessionId();
@@ -624,6 +633,7 @@ async function drillStart(env, body) {
     settings: {
       ...settings,
       personaName: getPersona(settings.interpreterType).name,
+      interpreterName: interpName,
       doctorLanguage: settings.doctorLanguage,
       patientLanguage,
       perfect: allDims(settings.interpreterType).length * 5,

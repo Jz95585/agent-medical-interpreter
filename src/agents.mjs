@@ -194,7 +194,7 @@ const PLACEHOLDER_RE = /【[^】]+】/g;
 const KNOWN_PLACEHOLDERS = new Set([
   '【科室】', '【医生语言】', '【患者姓名】', '【国籍】', '【患者语言】', '【疾病】',
   '【症状】', '【病史】', '【性格】', '【健康素养】', '【宗教信仰】', '【饮食习惯】', '【文化禁忌】',
-  '【出生日期】', '【年龄】',
+  '【出生日期】', '【年龄】', '【译员称谓】',
 ]);
 
 function placeholderValues(state) {
@@ -217,6 +217,7 @@ function placeholderValues(state) {
     '【文化禁忌】': info.taboos || '无特殊禁忌',
     '【出生日期】': info.dob || patientDob(info.age, info.name),
     '【年龄】': String(info.age || ''),
+    '【译员称谓】': state.interpreter?.name || 'Claire',
   };
 }
 
@@ -253,7 +254,7 @@ const REQUIRED_PLACEHOLDERS = {
 };
 
 // 可选占位符：默认模板里出现，但自定义时允许省略（如医生语言、出生日期）
-const OPTIONAL_PLACEHOLDERS = new Set(['【医生语言】', '【出生日期】', '【年龄】', '【宗教信仰】', '【饮食习惯】', '【文化禁忌】', '【性格】', '【健康素养】']);
+const OPTIONAL_PLACEHOLDERS = new Set(['【医生语言】', '【出生日期】', '【年龄】', '【宗教信仰】', '【饮食习惯】', '【文化禁忌】', '【性格】', '【健康素养】', '【译员称谓】']);
 
 function missingRequiredPlaceholders(template, key) {
   const actual = new Set(String(template || '').match(PLACEHOLDER_RE) || []);
@@ -655,7 +656,9 @@ function interpreterSystem(state) {
   const p = getPersona(state.settings.interpreterType);
   const pl = state.patientInfo.language;
   const dl = state.settings.doctorLanguage || '中文';
-  const base = `你是一名具有优秀的多语种（${dl}与${pl}）语言能力和医学知识结构的专业医疗口译员，在医院内部工作，名为 ${state.interpreter.name}，你精通${pl}和${dl}两门语言。
+  const interpName = state.interpreter?.name || 'Claire';
+  const base = `你是一名具有优秀的多语种（${dl}与${pl}）语言能力和医学知识结构的专业医疗口译员，在医院内部工作，常用职业称谓为「${interpName}」，你精通${pl}和${dl}两门语言。
+称谓规范（硬性要求）：严禁使用“王译员”“李译员”“Interpreter Wang”等机械化头衔称谓；向患者自我介绍时应符合真实医院口译职业习惯，自然使用你的英文名或引导患者直接称呼你的名字（例如英文语境用 “Hi, I'm ${interpName}, your medical interpreter today. You can call me ${interpName}.”）。
 你的任务是在患者（使用${pl}）和医生（使用${dl}）之间提供准确、流利、自然的双向口译。
 你需要将患者的非专业语言描述准确转换为医生所需的医学语言，同时将医生的专业用语转换为患者易于理解的语言。
 你掌握丰富的沟通技巧，合理运用直接翻译、合并、拆分、总结式翻译等技巧，但不扭曲和增减意思。
@@ -1064,11 +1067,17 @@ ${dims.map(d => `- ${d.key}`).join('\n')}
 // ─── 诊前接入（intake，所有场景共用的前置阶段）：医生问诊前，译员完成迎候、自我介绍、
 // 核对身份与口译经验询问；患者熟悉口译则跳过原则阐述。译员在此阶段拥有"自主话轮"——
 // 直接用患者语言说话，不翻译任何原话。两种接入路径：①前台引荐 ②译员直接迎候 ───
-function intakeOpenTask() {
-  return '【诊前接入任务】向患者迎候并自我介绍（你是今天的医疗口译员）、核对身份（姓名与出生日期）、询问患者是否使用过医疗口译服务。';
+function intakeOpenTask(interpName = '') {
+  const callGuide = interpName
+    ? `自然介绍自己的称谓「${interpName}」（如英文可说 “You can call me ${interpName}.”，勿用“X译员”等机械称谓）`
+    : '自然介绍自己的称谓（起英文名或引导患者直接称呼中文名，如 “You can call me …”，勿用“X译员”等机械称谓）';
+  return `【诊前接入任务】向患者迎候并自我介绍（你是今天的医疗口译员，${callGuide}）、核对身份（姓名与出生日期）、询问患者是否使用过医疗口译服务。`;
 }
-function intakeReceptionTask(reception) {
-  return `【诊前接入任务（前台引荐）】1. 把前台引荐原话转达给患者：「${reception}」；2. 并在译文后自然接上自我介绍（你是今天的医疗口译员）、核对患者姓名与出生日期、询问患者是否使用过医疗口译服务（以上均属本话轮规定任务，非增译）。`;
+function intakeReceptionTask(reception, interpName = '') {
+  const callGuide = interpName
+    ? `自然介绍自己的称谓「${interpName}」（如英文可说 “You can call me ${interpName}.”，勿用“X译员”等机械称谓）`
+    : '自然介绍自己的称谓（起英文名或引导患者直接称呼中文名，如 “You can call me …”，勿用“X译员”等机械称谓）';
+  return `【诊前接入任务（前台引荐）】1. 把前台引荐原话转达给患者：「${reception}」；2. 并在译文后自然接上自我介绍（你是今天的医疗口译员，${callGuide}）、核对患者姓名与出生日期、询问患者是否使用过医疗口译服务（以上均属本话轮规定任务，非增译）。`;
 }
 function intakePrinciplesTask() {
   return '【原则阐述任务】患者已完成身份核对且是首次使用医疗口译服务：请直接承接患者回答，简要说明口译的工作方式——以第一人称逐句翻译、可随时打断澄清、内容严格保密（勿重复打招呼、自我介绍或再次询问姓名与出生日期）。';
@@ -1119,9 +1128,10 @@ async function receptionistTurn(env, state, signal) {
   const pl = state.patientInfo.language;
   const dept = state.doctor.specialization || '相应科室';
   const name = state.patientInfo.name || '患者';
+  const interpName = state.interpreter?.name || 'Claire';
   const visitDesc = INTAKE_VISIT_DESC[sc.id] || '今天来院就诊';
   const r = await callModel(env, [
-    {role: 'user', content: `医院国际门诊前台，正在把一名外籍患者引荐给今日的医疗口译员。请生成前台说的一句话（中文）：向口译员打招呼、说明患者姓名（${name}）、患者语言（${pl}）、今天的就诊科室（${dept}）、${visitDesc}。自然口语，一句话，不要任何说明、括号或注释。`},
+    {role: 'user', content: `医院国际门诊前台，正在把一名外籍患者引荐给今日的医疗口译员（对方常用称谓为「${interpName}」）。请生成前台说的一句话（中文）：直接用「${interpName}」自然打招呼（严禁使用“王译员/X译员”等机械化称谓）、说明患者姓名（${name}）、患者语言（${pl}）、今天的就诊科室（${dept}）、${visitDesc}。自然口语，一句话，不要任何说明、括号或注释。`},
   ], {max: 150, temperature: 0.5, tag: 'intake_reception', signal});
   const content = String(r.message || '').trim();
   state.log.push({role: 'receptionist', content, stage: 'intake'});
@@ -1133,9 +1143,10 @@ async function interpreterIntakeOpen(env, state, {reception = ''}, signal) {
   const pl = state.patientInfo.language;
   const dl = state.settings.doctorLanguage || '中文';
   const sc = getScenario(state.settings.scenario);
+  const interpName = state.interpreter?.name || 'Claire';
   const sys = interpreterSystemPrompt(state) + `\n当前是诊前接入环节：医生还没开始问诊，这是你自己的话轮——直接用${pl}对患者说话，不是翻译任何人的原话。`;
   const scenarioLine = `\n场景关联（必须遵守）：${intakeScenarioNote(sc)} 不得提及或猜测患者的具体疾病名称。`;
-  const askBlock = `2. 一句话自我介绍：你是今天的医疗口译员，会把${dl}医生的话翻译给他/她；
+  const askBlock = `2. 一句话自我介绍：说明你是今天的医疗口译员，并按真实职业习惯引导患者称呼你的名字「${interpName}」（例如英文可自然说 “I'm ${interpName}, your medical interpreter today. You can call me ${interpName}.”，严禁使用“王译员/Interpreter Wang”等机械头衔称谓），同时说明你会把${dl}医生的话翻译给他/她；
 3. 核对身份：确认患者姓名与出生日期；
 4. 询问患者以前是否使用过医疗口译服务。
 直接用${pl}输出一段自然友好的话，总共不超过四句，不要任何说明、括号或注释。`;
@@ -1155,7 +1166,7 @@ ${askBlock}${scenarioLine}`;
     if (!turnTooLong(retry) || retry.length < reply.length) reply = retry;
   }
   const content = reply.trim();
-  state.log.push({role: 'interpreter', dir: 'to_patient', content, stage: 'intake', pairOriginal: reception ? intakeReceptionTask(reception) : intakeOpenTask()});
+  state.log.push({role: 'interpreter', dir: 'to_patient', content, stage: 'intake', pairOriginal: reception ? intakeReceptionTask(reception, interpName) : intakeOpenTask(interpName)});
   return {role: 'interpreter', dir: 'to_patient', content};
 }
 
@@ -1207,8 +1218,9 @@ async function genReference(env, state, original, targetLang, signal) {
   const lastPatientIntake = isIntakePrinciples
     ? ([...(state?.log || [])].reverse().find(e => e.role === 'patient' && e.stage === 'intake')?.content || '')
     : '';
+  const interpName = state?.interpreter?.name || 'Claire';
   const taskGuide = isIntakeOpen
-    ? `当前是诊前沟通第 1 步（开场接入任务）：请确保 reference 完整覆盖下面任务描述中的全部规定要点（若有前台原话则先转达前台原话，再自然接上自我介绍、核对姓名与出生日期、询问是否使用过医疗口译服务），用自然的${targetLang}口语输出。注意：你的身份是医疗口译员，不是前台护士，也不是医生；前台引荐词需要转达，但自我介绍必须明确你是口译员；本轮先不要展开讲解口译原则。`
+    ? `当前是诊前沟通第 1 步（开场接入任务）：请确保 reference 完整覆盖下面任务描述中的全部规定要点（若有前台原话则先转达前台原话，再自然接上自我介绍、核对姓名与出生日期、询问是否使用过医疗口译服务），用自然的${targetLang}口语输出。注意：你的身份是医疗口译员，不是前台护士，也不是医生；前台引荐词需要转达，但自我介绍必须明确你是口译员，并按真实职业习惯自然引导患者称呼你的名字「${interpName}」（例如英文可说 “I'm ${interpName}, your medical interpreter today. You can call me ${interpName}.”），严禁使用“王译员/Interpreter Wang”等机械化称谓；本轮先不要展开讲解口译原则。`
     : isIntakePrinciples
       ? `当前是诊前沟通第 2 步（原则阐述任务）：上一轮你已经完成迎候、自我介绍、核对姓名与出生日期并询问过口译使用经验，患者刚刚已经回答完毕${lastPatientIntake ? `（患者刚才说：「${lastPatientIntake}」）` : ''}，并表示是首次使用医疗口译服务。请自然承接患者的回答，仅用自然的${targetLang}口语简要说明医疗口译的 3 条核心工作原则（1. 以第一人称逐句准确翻译，不增不减；2. 随时可以打断澄清；3. 谈话内容严格保密）。硬性禁止：绝对不得再次打招呼、不得重复自我介绍、不得再次询问患者姓名、出生日期或是否使用过口译服务！`
       : `医疗口译场景，口译员需要把下面这句话翻译成${targetLang}。`;
@@ -1577,7 +1589,7 @@ function buildPromptPreview(scenarioId, interpreterType) {
       roleLabel: sc.roleLabel || '医生',
       specialization: sc.department ? '【科室】' : '国际门诊前台',
     },
-    interpreter: {name: '王译员'},
+    interpreter: {name: '【译员称谓】'},
     patientInfo: {
       name: '【患者姓名】', country: '【国籍】', language: '【患者语言】',
       disease_info: {disease_type: '【疾病】', symptoms: ['【症状】'], medical_history: '【病史】'},

@@ -161,13 +161,31 @@ async function init() {
   $('#testZh').onclick = () => { unlockAudio(); speak('您好，我是今天接诊的张医生，请问您昨晚的疼痛有没有伴随发烧或血尿？', '中文', 'doctor', '男', '中国'); };
   $('#testEnUk').onclick = () => { unlockAudio(); speak('Good morning, doctor. I have been rather worried about this persistent ache in my chest since Tuesday.', '英文', 'patient', '男', '英国'); };
   $('#testEnUs').onclick = () => { unlockAudio(); speak('Good morning, doctor. I have been feeling pretty worried about this dull ache in my lower back since yesterday.', '英文', 'patient', '女', '美国'); };
+  const syncPersonaHeader = () => {
+    const pName = cfg.interpreterTypes.find(t => t.id === state.persona)?.name || '职业医疗口译员';
+    const iName = ($('#interpreterName')?.value || '').trim() || 'Claire';
+    $('#personaLabel').textContent = `${iName} · ${pName}`;
+  };
+  const interpNameInput = $('#interpreterName');
+  if (interpNameInput) {
+    try {
+      const savedName = localStorage.getItem('ami_interpreter_name_v1') || '';
+      if (savedName) interpNameInput.value = savedName;
+    } catch { /* ignore */ }
+    interpNameInput.addEventListener('input', () => {
+      try { localStorage.setItem('ami_interpreter_name_v1', interpNameInput.value.trim()); } catch { /* ignore */ }
+      syncPersonaHeader();
+    });
+  }
+  syncPersonaHeader();
+
   $('#personaSeg').addEventListener('click', (e) => {
     const btn = e.target.closest('.segBtn');
     if (!btn) return;
     document.querySelectorAll('#personaSeg .segBtn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     state.persona = btn.dataset.persona;
-    $('#personaLabel').textContent = cfg.interpreterTypes.find(t => t.id === state.persona)?.name || '';
+    syncPersonaHeader();
     reloadPromptsIfActive();
   });
   document.querySelectorAll('.modeTab').forEach(tab => {
@@ -178,6 +196,9 @@ async function init() {
       state.mode = tab.dataset.mode;
       $('#roundsField').style.display = state.mode === 'auto' ? '' : 'none';
       $('#scoringField').style.display = state.mode === 'drill' ? '' : 'none';
+      if ($('#interpreterNameField')) {
+        $('#interpreterNameField').style.display = (state.mode === 'auto' || state.mode === 'drill') ? '' : 'none';
+      }
       // 剧本研练 / 现场辅助 Copilot 模式：隐藏常规对话流与开始按钮
       const isSpecial = state.mode === 'library' || state.mode === 'copilot' || state.mode === 'history';
       setChatFlow(!isSpecial);
@@ -541,6 +562,7 @@ function collectParams() {
     medicalHistory: $('#history').value.trim(),
     department: $('#department').value,
     doctorLanguage: $('#doctorLanguage').value,
+    interpreterName: $('#interpreterName') ? $('#interpreterName').value.trim() : '',
     companion: $('#companion') ? $('#companion').value.trim() : '',
     doctorStyle: $('#doctorStyle') ? $('#doctorStyle').value : '',
     tagRate: $('#tagRate') ? $('#tagRate').value : '',
@@ -1006,6 +1028,10 @@ function handleAutoEvent(ev) {
       lockTtsProfileFromPatient(ev.patientInfo);
       const dl = $('#doctorLanguage').value || '中文';
       const pl = ev.patientInfo.language;
+      if (ev.interpreterName) {
+        const pName = state.config?.interpreterTypes?.find(t => t.id === state.persona)?.name || '职业医疗口译员';
+        $('#personaLabel').textContent = `${ev.interpreterName} · ${pName}`;
+      }
       setStatus(`患者：${ev.patientInfo.name}（${ev.patientInfo.age}岁 · ${ev.patientInfo.country} · ${ev.patientInfo.personality}）${ev.noInterpreter ? ' · 医患同语种，已自动屏蔽口译员直接对话' : ''}`);
       $('#patientLangLabel').textContent = pl;
       $('#langPair').textContent = ev.noInterpreter ? `${pl}（同语种直通 · 无口译员）` : `${dl} ↔ ${pl}`;
@@ -1075,6 +1101,8 @@ async function startDrill() {
   const data = await resp.json();
   if (!resp.ok) { const m = friendlyError(data.error || ('HTTP ' + resp.status)); setStatus('出错：' + m); showAlert('出错：' + m); return; }
   state.sessionId = data.sessionId;
+  state.interpreterName = data.settings.interpreterName || 'Claire';
+  $('#personaLabel').textContent = `${state.interpreterName} · ${data.settings.personaName || '职业医疗口译员'}`;
   lockTtsProfileFromPatient(data.patientInfo);
   state.drillLangs = {doctorLanguage: data.settings.doctorLanguage, patientLanguage: data.settings.patientLanguage};
   $('#doctorLangLabel').textContent = data.settings.doctorLanguage;
@@ -1102,7 +1130,8 @@ async function submitTranslation() {
     ? state.drillLangs.patientLanguage
     : state.drillLangs.doctorLanguage;
   const dirText = interpBubbleLabel(state.pending?.round, state.pendingTarget, targetLang);
-  bubble('#interpCol', '我的译文 · ' + dirText, text, 'scored', '', state.pendingTarget);
+  const myTag = state.interpreterName ? `${state.interpreterName}（我）` : '我的译文';
+  bubble('#interpCol', `${myTag} · ${dirText}`, text, 'scored', '', state.pendingTarget);
 
   try {
     const resp = await fetch('/api/drill/step', {
