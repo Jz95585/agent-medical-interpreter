@@ -22,7 +22,7 @@ import {listPersonas, allDims, getPersona, getStore, savePersona, resetStore, is
 import {buildScriptDocx} from './docx.mjs';
 import {generateMedicalRecord} from './medical-record.mjs';
 import {buildDifferentialPlan} from './differential.mjs';
-import {listHistory, readHistory} from './history.mjs';
+import {listHistory, listHistoryPage, readHistory} from './history.mjs';
 import * as audio from './audio.mjs';
 import {COUNTRIES, LANGUAGES, RELIGIONS, DIETS, TABOOS, PERSONALITIES, LITERACIES, GENDERS, DEPARTMENTS, DOCTOR_LANGUAGES, DISEASE_EXAMPLES, PRESET_PATIENTS, DISEASE_DEPARTMENT, findDepartment} from './pools.mjs';
 
@@ -1419,7 +1419,14 @@ async function route(request, env) {
   }
 
   if (routeName === 'GET /api/history') {
-    return json({items: listHistory()});
+    const hasPage = url.searchParams.has('page') || url.searchParams.has('pageSize');
+    if (hasPage) {
+      const page = Number(url.searchParams.get('page')) || 1;
+      const pageSize = Number(url.searchParams.get('pageSize')) || 10;
+      return json(listHistoryPage(undefined, {page, pageSize}));
+    }
+    const items = listHistory();
+    return json({items, total: items.length, page: 1, pageSize: items.length || 10, totalPages: 1});
   }
 
   if (routeName.startsWith('GET /api/history/')) {

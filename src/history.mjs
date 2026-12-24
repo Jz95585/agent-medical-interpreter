@@ -17,7 +17,7 @@ function validId(id) {
   return name;
 }
 
-export function listHistory(dir, limit = 30) {
+export function listHistory(dir, limit = 500) {
   const root = historyDir(dir);
   let files;
   try { files = fs.readdirSync(root); } catch { return []; }
@@ -41,6 +41,22 @@ export function listHistory(dir, limit = 30) {
       };
     } catch { return null; }
   }).filter(Boolean).sort((a, b) => b.finishedAt.localeCompare(a.finishedAt)).slice(0, limit);
+}
+
+export function listHistoryPage(dir, {page = 1, pageSize = 10} = {}) {
+  const all = listHistory(dir, 500);
+  const total = all.length;
+  const size = Math.max(1, Math.min(100, Number(pageSize) || 10));
+  const totalPages = Math.max(1, Math.ceil(total / size));
+  const curPage = Math.max(1, Math.min(totalPages, Number(page) || 1));
+  const start = (curPage - 1) * size;
+  return {
+    items: all.slice(start, start + size),
+    total,
+    page: curPage,
+    pageSize: size,
+    totalPages,
+  };
 }
 
 export async function readHistory(id, dir) {

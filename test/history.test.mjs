@@ -151,15 +151,20 @@ test('历史单句朗读会取消已出队的旧请求且不被旧句抢占', as
   await speaking;
 });
 
-test('前端提供历史记录入口、只读详情与重新下载', () => {
+test('前端提供历史记录入口、只读详情、翻页控件、容器滚动与舒适边距', async t => {
   const html = fs.readFileSync(path.join(process.cwd(), 'public', 'index.html'), 'utf8');
   const js = fs.readFileSync(path.join(process.cwd(), 'public', 'app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(process.cwd(), 'public', 'styles.css'), 'utf8');
   assert.match(html, /data-mode="history"/);
   assert.match(html, /id="historyView"/);
   assert.match(html, /id="historyList"/);
   assert.match(html, /id="historyDetail"/);
+  assert.match(html, /id="historyPager"/);
+  assert.match(html, /id="historyPrev"/);
+  assert.match(html, /id="historyNext"/);
   assert.match(js, /async function loadHistory\(/);
   assert.match(js, /async function openHistory\(/);
+  assert.match(js, /\/api\/history\?page=/);
   assert.match(js, /重新下载 Word/);
   assert.match(js, /重新朗读/);
   assert.ok(js.includes("['补充说明', 'additionalNotes']"), '历史病历应展示补充说明');
@@ -167,4 +172,36 @@ test('前端提供历史记录入口、只读详情与重新下载', () => {
   assert.ok(js.includes('enqueueSpeak(e.content, info.lang, info.role, info.gender, info.country, true)'), '手动重新朗读不应受自动播放开关影响');
   assert.ok((js.match(/\(!state\.autoSpeak && !item\.manual\)/g) || []).length >= 2, '朗读队列播放前后都应允许手动历史回放');
   assert.match(js, /state\.mode === 'history'\) \{ resetStage\(\); stopSpeakAll\(\); loadHistory\(\); return; \}/);
+  assert.match(css, /#libraryView,\s*#historyView\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column[^}]*height:\s*100%[^}]*min-height:\s*0[^}]*padding:\s*16px 20px/,
+    '历史视图必须为满高 flex 列容器且具备舒适内边距，避免裁剪无法滚动与左侧挤压');
+  assert.match(css, /button\.libCard\s*\{[^}]*width:\s*100%[^}]*text-align:\s*left/,
+    '历史记录卡片按钮应为全宽左对齐卡片');
+
+  // 后端分页接口校验（5 条存档，每页 2 条 → 3 页全量可达）
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ami-history-page-'));
+  const baseRec = {
+    settings: {scenario: 'consult', doctorLanguage: '中文', interpreterType: 'professional', mode: 'auto'},
+    patientInfo: {name: 'Alice', language: '英文', disease_info: {disease_type: '肾结石'}},
+    doctor: {name: '张医生', specialization: '泌尿外科'},
+    interpreter: {name: 'Claire'},
+    log: [{role: 'doctor', content: '您好'}],
+    rounds: 1,
+  };
+  for (let i = 1; i <= 5; i++) {
+    const fp = path.join(dir, `consult_professional_auto_2026122401010${i}.json`);
+    fs.writeFileSync(fp, JSON.stringify({...baseRec, patientInfo: {...baseRec.patientInfo, name: `Patient-${i}`}}));
+    const ts = new Date(Date.now() - (6 - i) * 1000);
+    fs.utimesSync(fp, ts, ts);
+  }
+  const server = await startServer({HISTORY_DIR: dir});
+  t.after(() => server.stop());
+  const p1 = await fetch(server.base + '/api/history?page=1&pageSize=2').then(r => r.json());
+  const p2 = await fetch(server.base + '/api/history?page=2&pageSize=2').then(r => r.json());
+  const p3 = await fetch(server.base + '/api/history?page=3&pageSize=2').then(r => r.json());
+  assert.equal(p1.total, 5);
+  assert.equal(p1.totalPages, 3);
+  assert.equal(p1.items.length, 2);
+  assert.equal(p2.items.length, 2);
+  assert.equal(p3.items.length, 1);
+  assert.equal(new Set([...p1.items, ...p2.items, ...p3.items].map(x => x.id)).size, 5, '翻页应无遗漏、无重复覆盖全部 5 条存档');
 });

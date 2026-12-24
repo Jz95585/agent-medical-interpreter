@@ -225,8 +225,14 @@ async function init() {
     };
   });
   $('#copilotBriefBtn').onclick = () => refreshCopilotBrief();
-  $('#historyRefresh').onclick = () => loadHistory();
-  $('#historyBack').onclick = () => loadHistory();
+  $('#historyRefresh').onclick = () => loadHistory(1);
+  $('#historyBack').onclick = () => loadHistory(state.historyPage || 1);
+  if ($('#historyPrev')) $('#historyPrev').onclick = () => {
+    if ((state.historyPage || 1) > 1) loadHistory((state.historyPage || 1) - 1);
+  };
+  if ($('#historyNext')) $('#historyNext').onclick = () => {
+    if ((state.historyPage || 1) < (state.historyTotalPages || 1)) loadHistory((state.historyPage || 1) + 1);
+  };
   $('#copilotScanBtn').onclick = () => scanCopilotSubtitle();
   $('#copilotMicBtn').onclick = () => toggleCopilotMic();
   $('#copilotSubInput').addEventListener('keydown', e => {
@@ -2835,24 +2841,43 @@ function libFilters() {
   return q;
 }
 
-// ─── 历史记录：本机 output 存档只读复盘，语音按需重新合成 ───
-async function loadHistory() {
+// ─── 历史记录：本机 output 存档只读复盘，支持翻页浏览与语音按需重新合成 ───
+const HISTORY_PAGE_SIZE = 10;
+async function loadHistory(page = 1) {
   const list = $('#historyList');
+  const pager = $('#historyPager');
   list.innerHTML = '<p class="empty">正在读取本机演练存档…</p>';
   $('#historyDetail').hidden = true;
   $('#historyBack').hidden = true;
+  if (pager) pager.hidden = true;
   list.hidden = false;
   try {
-    const resp = await fetch('/api/history');
+    const reqPage = Math.max(1, Number(page) || 1);
+    const resp = await fetch(`/api/history?page=${reqPage}&pageSize=${HISTORY_PAGE_SIZE}`);
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || ('HTTP ' + resp.status));
-    list.innerHTML = data.items.length ? data.items.map(item => `
-      <button class="libCard" data-history-id="${esc(item.id)}">
+    const items = Array.isArray(data.items) ? data.items : [];
+    const total = Number(data.total ?? items.length);
+    const curPage = Number(data.page || reqPage);
+    const totalPages = Math.max(1, Number(data.totalPages || Math.ceil(total / HISTORY_PAGE_SIZE) || 1));
+    state.historyPage = curPage;
+    state.historyTotalPages = totalPages;
+
+    list.innerHTML = items.length ? items.map(item => `
+      <button class="libCard" type="button" data-history-id="${esc(item.id)}">
         <b>${esc(item.disease || item.scenario || '演练记录')}</b>
         <span>${esc(item.patientName)} · ${esc(item.department || '未标科室')} · ${item.rounds} 轮</span>
         <span>${esc(new Date(item.finishedAt).toLocaleString('zh-CN'))}${item.overall != null ? ` · AI ${item.overall}/100` : ''}${item.hasMedicalRecord ? ' · 含病历' : ''}</span>
       </button>`).join('') : '<p class="empty">暂无存档。完成或中止一场演练后会自动出现在这里。</p>';
+    list.scrollTop = 0;
     list.querySelectorAll('[data-history-id]').forEach(btn => { btn.onclick = () => openHistory(btn.dataset.historyId); });
+
+    if (pager && total > 0) {
+      pager.hidden = false;
+      if ($('#historyPageInfo')) $('#historyPageInfo').textContent = `共 ${total} 条存档 · 第 ${curPage} / ${totalPages} 页`;
+      if ($('#historyPrev')) $('#historyPrev').disabled = curPage <= 1;
+      if ($('#historyNext')) $('#historyNext').disabled = curPage >= totalPages;
+    }
   } catch (e) {
     list.innerHTML = `<p class="empty">历史记录读取失败：${esc(e.message)}</p>`;
   }
@@ -2870,7 +2895,9 @@ async function openHistory(id) {
   const detail = $('#historyDetail');
   detail.hidden = false;
   detail.innerHTML = '<p class="empty">正在读取存档…</p>';
+  detail.scrollTop = 0;
   $('#historyList').hidden = true;
+  if ($('#historyPager')) $('#historyPager').hidden = true;
   $('#historyBack').hidden = false;
   try {
     const resp = await fetch('/api/history/' + encodeURIComponent(id));
