@@ -14,17 +14,46 @@ const BASE = 'https://api.siliconflow.cn/v1';
 // 支持全部演练语种（CosyVoice2 实测原生支持中/英/日/韩/西/法）
 const SUPPORTED_LANGS = new Set(['中文', '英文', '日文', '韩文', '西班牙语', '法语']);
 
-// 角色固定预置音色（中文及其他非英语语种；严格区分男女与角色，绝不混用）
+// 明确禁用的儿童/幼态/浮夸/低质量音色（严格符合成年医护职业身份）
+// - CosyVoice2 禁用：diana（欢快高音偏幼女声）、david（欢快少年感男声）、bella（戏剧化亢奋女声）
+// - Kokoro-82M 禁用：51(zm_yunxia 男童音色)、45(zf_xiaobei 少女高音)、46(zf_xiaoni 偏年轻高音)、
+//                   11(am_adam 官方 F+ 低质量男声)、18(am_puck 搞怪少年)、19(am_santa 戏剧角色)
+export const BANNED_PRESET_VOICES = new Set(['diana', 'david', 'bella']);
+export const BANNED_KOKORO_SIDS = new Set([51, 45, 46, 11, 18, 19]);
+
+// 角色固定预置音色（中文及其他非英语语种；全部为沉稳自然的成年人声线，彻底禁用幼态/儿童音色）
 const PRESET_VOICES = {
-  doctor: 'FunAudioLLM/CosyVoice2-0.5B:alex',         // 沉稳男声
-  receptionist: 'FunAudioLLM/CosyVoice2-0.5B:diana',  // 亲切前台女声
-  interpreter: 'FunAudioLLM/CosyVoice2-0.5B:claire',  // 专业清晰女声
-  patient_m: 'FunAudioLLM/CosyVoice2-0.5B:benjamin',  // 温和男声
-  patient_f: 'FunAudioLLM/CosyVoice2-0.5B:anna',      // 自然女声
+  doctor: 'FunAudioLLM/CosyVoice2-0.5B:charles',       // 磁性温和成熟成年男声（自然临床问诊听感）
+  receptionist: 'FunAudioLLM/CosyVoice2-0.5B:claire',  // 温和礼貌成年女声（替换原偏幼高音 diana）
+  interpreter: 'FunAudioLLM/CosyVoice2-0.5B:anna',     // 沉稳干练成年职业女声（替换原软糯 claire）
+  patient_m: 'FunAudioLLM/CosyVoice2-0.5B:benjamin',   // 低沉自然成年男声（与医生 charles 清晰区分）
+  patient_f: 'FunAudioLLM/CosyVoice2-0.5B:claire',     // 自然温和成年女声（与译员 anna 清晰区分）
 };
 
-// 英音/美音参考样本元数据（由 Kokoro-82M 生成的 16kHz 工作室级纯正英/美发音样本）
+// 英音/美音成年母语工作室参考样本元数据（由 Kokoro-82M 高评级成年声线生成的 16kHz 样本）
+// 医生、译员、前台与患者在英文场景下全部走专属母语参考克隆，彻底拉齐听感自然度
 const VOICE_REFS = {
+  ami_doc_en: {
+    file: 'doc_en.wav',
+    text: 'Good morning. I am your attending physician today. Please tell me when these symptoms started and how they feel.',
+    kokoroSid: 14, // am_fenrir (Grade C+, 成熟沉稳医师男声，替代 F+ 的 am_adam)
+    kokoroLang: 'en-us',
+    fallbackPreset: PRESET_VOICES.doctor,
+  },
+  ami_interp_en: {
+    file: 'interp_en.wav',
+    text: 'Hello, I will be your medical interpreter today. Everything we discuss will remain strictly confidential, and I will interpret accurately.',
+    kokoroSid: 2, // af_bella (Grade A-, 专业清晰成年职业女声)
+    kokoroLang: 'en-us',
+    fallbackPreset: PRESET_VOICES.interpreter,
+  },
+  ami_rec_en: {
+    file: 'rec_en.wav',
+    text: 'Good morning, welcome to the outpatient clinic. Please take a seat, and the doctor will see you shortly.',
+    kokoroSid: 9, // af_sarah (Grade C+, 礼貌亲切成年女声)
+    kokoroLang: 'en-us',
+    fallbackPreset: PRESET_VOICES.receptionist,
+  },
   ami_uk_male: {
     file: 'uk_male.wav',
     text: 'Good morning, doctor. I have been rather worried about this persistent ache in my chest since Tuesday.',
@@ -49,7 +78,7 @@ const VOICE_REFS = {
   ami_us_female: {
     file: 'us_female.wav',
     text: 'Good morning, doctor. I have been feeling pretty worried about this dull ache in my lower back since yesterday.',
-    kokoroSid: 3, // af_heart
+    kokoroSid: 3, // af_heart (Grade A 旗舰成年女声)
     kokoroLang: 'en-us',
     fallbackPreset: PRESET_VOICES.patient_f,
   },
@@ -94,7 +123,7 @@ export function resolveEnglishAccent(country) {
   return 'us';
 }
 
-// 确定性角色音色与口音路由表：同一会话中每个角色音色与口音 100% 锁定，绝不跳变
+// 确定性成年职业音色与口音路由表：同一会话中每个角色音色与口音 100% 锁定，禁用一切儿童/偏幼音色
 export function resolveVoiceProfile({lang, role, gender, country} = {}) {
   const normLang = normalizeTtsLang(lang);
   const normRole = ['doctor', 'receptionist', 'interpreter', 'patient'].includes(role) ? role : 'interpreter';
@@ -109,10 +138,10 @@ export function resolveVoiceProfile({lang, role, gender, country} = {}) {
       gender: '男',
       accent: isEn ? 'us' : '',
       preset: PRESET_VOICES.doctor,
-      refKey: isEn ? 'ami_us_male' : '',
-      kokoroSid: isEn ? 11 : 49, // am_adam / zm_yunjian
+      refKey: isEn ? 'ami_doc_en' : '',
+      kokoroSid: isEn ? 14 : 52, // am_fenrir (C+) / zm_yunyang (沉稳成熟成年男声)
       kokoroLang: isEn ? 'en-us' : 'zh',
-      speed: 0.96,
+      speed: 1.0, // 恢复自然语速，避免 0.96 降速导致 CosyVoice2 发闷拖沓
     };
   }
   if (normRole === 'receptionist') {
@@ -122,8 +151,8 @@ export function resolveVoiceProfile({lang, role, gender, country} = {}) {
       gender: '女',
       accent: isEn ? 'us' : '',
       preset: PRESET_VOICES.receptionist,
-      refKey: '',
-      kokoroSid: isEn ? 9 : 46, // af_sarah / zf_xiaoni
+      refKey: isEn ? 'ami_rec_en' : '',
+      kokoroSid: isEn ? 9 : 47, // af_sarah (C+) / zf_xiaoxiao (温和成年女声，禁用偏幼 zf_xiaoni)
       kokoroLang: isEn ? 'en-us' : 'zh',
       speed: 1.0,
     };
@@ -135,14 +164,14 @@ export function resolveVoiceProfile({lang, role, gender, country} = {}) {
       gender: '女',
       accent: isEn ? 'us' : '',
       preset: PRESET_VOICES.interpreter,
-      refKey: '',
-      kokoroSid: isEn ? 2 : 47, // af_bella / zf_xiaoxiao
+      refKey: isEn ? 'ami_interp_en' : '',
+      kokoroSid: isEn ? 2 : 48, // af_bella (A-) / zf_xiaoyi (专业知性成年女声)
       kokoroLang: isEn ? 'en-us' : 'zh',
       speed: 1.0,
     };
   }
 
-  // patient：严格按真实性别与国籍（英音/美音）锁定
+  // patient：严格按真实性别与国籍（英音/美音）锁定成熟自然成年人声线
   const isMale = normGender === '男';
   if (isEn) {
     const refKey = accent === 'uk'
@@ -169,7 +198,7 @@ export function resolveVoiceProfile({lang, role, gender, country} = {}) {
     accent: '',
     preset: isMale ? PRESET_VOICES.patient_m : PRESET_VOICES.patient_f,
     refKey: '',
-    kokoroSid: isMale ? 50 : 45, // zm_yunxi / zf_xiaobei
+    kokoroSid: isMale ? 50 : 47, // zm_yunxi / zf_xiaoxiao（禁用偏幼 zf_xiaobei 与男童 zm_yunxia）
     kokoroLang: 'zh',
     speed: 1.0,
   };

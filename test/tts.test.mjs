@@ -10,7 +10,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import {startServer} from './helpers.mjs';
-import {cleanForTts, resolveVoiceProfile, resolveEnglishAccent} from '../src/audio.mjs';
+import {cleanForTts, resolveVoiceProfile, resolveEnglishAccent, BANNED_PRESET_VOICES, BANNED_KOKORO_SIDS} from '../src/audio.mjs';
 
 test('cleanForTts：英文保留句号/Dr./小数不变成中文句号，中文正常清理省略号', () => {
   const en = cleanForTts('Good morning, Dr. Zhang. I took 3.5 mg yesterday... Any fever?', '英文');
@@ -23,21 +23,33 @@ test('cleanForTts：英文保留句号/Dr./小数不变成中文句号，中文�
   assert.ok(zh.includes('您好。请问昨晚有没有发烧，或者血尿？'));
 });
 
-test('resolveVoiceProfile：角色音色绝不跳变，英/美口音按国籍严格锁定', () => {
-  // 医生无论输入什么 gender，永远锁定男声
+test('resolveVoiceProfile：全角色成年职业音色、禁用儿童/偏幼音色、医生与译员均配工作室级母语参考', () => {
+  // 医生无论输入什么 gender，永远锁定成熟成年男声且恢复自然语速 1.0
   const docZh = resolveVoiceProfile({lang: '中文', role: 'doctor', gender: '女'});
   assert.equal(docZh.gender, '男');
-  assert.ok(docZh.preset.endsWith(':alex'));
+  assert.ok(docZh.preset.endsWith(':charles'));
+  assert.equal(docZh.kokoroSid, 52); // zm_yunyang
+  assert.equal(docZh.speed, 1.0);
   const docEn = resolveVoiceProfile({lang: '英语', role: 'doctor'});
   assert.equal(docEn.gender, '男');
-  assert.equal(docEn.refKey, 'ami_us_male');
+  assert.equal(docEn.refKey, 'ami_doc_en');
+  assert.equal(docEn.kokoroSid, 14); // am_fenrir (C+)
 
-  // 前台与译员各有独立女声，互不串音
-  const rec = resolveVoiceProfile({lang: '中文', role: 'receptionist'});
-  const interp = resolveVoiceProfile({lang: '中文', role: 'interpreter'});
-  assert.equal(rec.gender, '女');
-  assert.equal(interp.gender, '女');
-  assert.notEqual(rec.preset, interp.preset);
+  // 前台与译员各有独立成年专业女声，互不串音，且英文均配专属母语参考音色
+  const recZh = resolveVoiceProfile({lang: '中文', role: 'receptionist'});
+  const recEn = resolveVoiceProfile({lang: '英文', role: 'receptionist'});
+  const interpZh = resolveVoiceProfile({lang: '中文', role: 'interpreter'});
+  const interpEn = resolveVoiceProfile({lang: '英文', role: 'interpreter'});
+  assert.equal(recZh.gender, '女');
+  assert.equal(interpZh.gender, '女');
+  assert.ok(interpZh.preset.endsWith(':anna'));
+  assert.ok(recZh.preset.endsWith(':claire'));
+  assert.notEqual(recZh.preset, interpZh.preset);
+  assert.equal(interpZh.kokoroSid, 48); // zf_xiaoyi
+  assert.equal(interpEn.refKey, 'ami_interp_en');
+  assert.equal(interpEn.kokoroSid, 2);  // af_bella (A-)
+  assert.equal(recEn.refKey, 'ami_rec_en');
+  assert.equal(recEn.kokoroSid, 9);     // af_sarah (C+)
 
   // 英国/澳大利亚患者锁定英音（bm_george sid=26 / bf_emma sid=21），美国/加拿大锁定美音（am_michael sid=16 / af_heart sid=3）
   assert.equal(resolveEnglishAccent('英国'), 'uk');
@@ -62,8 +74,26 @@ test('resolveVoiceProfile：角色音色绝不跳变，英/美口音按国籍严
   assert.equal(usF.kokoroSid, 3);
   assert.equal(usF.kokoroLang, 'en-us');
 
-  // 参考音频文件就绪
-  for (const fn of ['uk_male.wav', 'uk_female.wav', 'us_male.wav', 'us_female.wav']) {
+  // 穷举所有角色 × 语种 × 性别 × 国籍组合：严禁出现任何儿童/偏幼/F+ 禁用音色，且英文全部配专属参考音频
+  for (const role of ['doctor', 'interpreter', 'receptionist', 'patient']) {
+    for (const lang of ['中文', '英文', '日文', '韩文', '西班牙语', '法语']) {
+      for (const gender of ['男', '女', '']) {
+        for (const country of ['英国', '美国', '中国', '']) {
+          const p = resolveVoiceProfile({lang, role, gender, country});
+          const presetName = p.preset.split(':').pop();
+          assert.ok(!BANNED_PRESET_VOICES.has(presetName), `禁止使用幼态/浮夸预置音色：${p.preset} (${role}/${lang})`);
+          assert.ok(!BANNED_KOKORO_SIDS.has(p.kokoroSid), `禁止使用儿童/低质 Kokoro 音色 sid=${p.kokoroSid} (${role}/${lang})`);
+          assert.equal(p.speed, 1.0, `语速应保持自然 1.0 (${role}/${lang})`);
+          if (lang === '英文') {
+            assert.ok(p.refKey, `英文场景 ${role} 必须配置专属母语参考音色`);
+          }
+        }
+      }
+    }
+  }
+
+  // 全部 7 个工作室级成年参考音频文件就绪
+  for (const fn of ['doc_en.wav', 'interp_en.wav', 'rec_en.wav', 'uk_male.wav', 'uk_female.wav', 'us_male.wav', 'us_female.wav']) {
     const fp = path.resolve('data/voice-refs', fn);
     assert.ok(fs.existsSync(fp) && fs.statSync(fp).size > 50000, `缺少参考样本：${fp}`);
   }
