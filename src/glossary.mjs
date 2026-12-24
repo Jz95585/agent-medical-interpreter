@@ -910,13 +910,16 @@ function extractEnSpans(text) {
 }
 
 // 纯本地对离线 ASR 文本做：
-// 1) 英文默认全大写 → 自然小写（保留 CT/MRI/ECG 等常用缩写）
-// 2) 中文医学专名同音纠错
-// 3) 英文医学词拼写、音近、拆词合并与多词短语纠偏
-export function correctMedicalText(text, {dept = ''} = {}) {
+// 1) 无损英文全大写 → 自然小写（保留 CT/MRI/ECG/HbA1c 等常用缩写）
+// 2) 默认关闭模糊改写（enableFuzzy=false），100% 忠实保留 Qwen3-ASR 原文，杜绝把日常词误改成医学术语；
+//    仅当显式开启 enableFuzzy=true（兼容旧版 sense-voice 小模型，ASR_AUTO_CORRECT=1）时才启用中英模糊纠偏。
+export function correctMedicalText(text, {dept = '', enableFuzzy = false} = {}) {
   const rawInput = String(text || '');
   if (!rawInput.trim()) return {correctedText: rawInput, corrections: []};
   const caseFixed = normalizeEnglishCase(rawInput);
+  if (!enableFuzzy) {
+    return {correctedText: caseFixed, corrections: []};
+  }
   const idx = buildIndex();
   const {zhMap, phoneticMap} = idx;
   const corrections = [];
@@ -1255,8 +1258,10 @@ export async function enrichTermDetail(env, {zh = '', en = '', category = '', de
   };
 }
 
-// 在给定字幕/文本中毫秒级匹配双语医学术语（精确 + 别名 + 中文同音 + 英文音近/拆词/多词短语纠错）
-export function matchTerms(text, {dept = '', role = 'interpreter', limit = 8} = {}) {
+// 在给定字幕/文本中毫秒级匹配双语医学术语：
+// 默认（enableFuzzy=false）仅走精确匹配 + 别名匹配 + 无损英美拼写归一，杜绝日常词误弹医学卡片；
+// 显式开启 enableFuzzy=true（手动查词兜底或旧版 sense-voice 兼容模式）才叠加中文同音与英文模糊匹配。
+export function matchTerms(text, {dept = '', role = 'interpreter', limit = 8, enableFuzzy = false} = {}) {
   const rawInput = String(text || '').trim();
   if (!rawInput) return [];
   const inputWasAllCaps = isMostlyUppercase(rawInput);
@@ -1295,20 +1300,22 @@ export function matchTerms(text, {dept = '', role = 'interpreter', limit = 8} = 
         for (let k = i; k < i + len; k++) covered[k] = 1;
       }
     }
-    for (let len = Math.min(10, run.length); len >= 2; len--) {
-      for (let i = 0; i <= run.length - len; i++) {
-        let anyCovered = false;
-        for (let k = i; k < i + len; k++) if (covered[k]) { anyCovered = true; break; }
-        if (anyCovered) continue;
-        const seg = run.slice(i, i + len);
-        const py = zhToPhonetic(seg);
-        if (!py) continue;
-        const cands = phoneticMap.get(py);
-        if (!cands) continue;
-        const item = pickBestPhoneticCandidate(cands, dept);
-        if (!shouldAcceptZhHomophone(seg, item, dept)) continue;
-        recordHit(item, 'phonetic_zh', seg, 80);
-        for (let k = i; k < i + len; k++) covered[k] = 1;
+    if (enableFuzzy) {
+      for (let len = Math.min(10, run.length); len >= 2; len--) {
+        for (let i = 0; i <= run.length - len; i++) {
+          let anyCovered = false;
+          for (let k = i; k < i + len; k++) if (covered[k]) { anyCovered = true; break; }
+          if (anyCovered) continue;
+          const seg = run.slice(i, i + len);
+          const py = zhToPhonetic(seg);
+          if (!py) continue;
+          const cands = phoneticMap.get(py);
+          if (!cands) continue;
+          const item = pickBestPhoneticCandidate(cands, dept);
+          if (!shouldAcceptZhHomophone(seg, item, dept)) continue;
+          recordHit(item, 'phonetic_zh', seg, 80);
+          for (let k = i; k < i + len; k++) covered[k] = 1;
+        }
       }
     }
   }
@@ -1343,57 +1350,59 @@ export function matchTerms(text, {dept = '', role = 'interpreter', limit = 8} = 
     }
   }
 
-  // 3. 英文多词短语模糊匹配（覆盖 83% 多词医学词条）
-  if (enWordSeq.length >= 2) {
-    for (const ph of findFuzzyEnPhrases(enWordSeq, idx, dept).slice(0, 6)) {
-      recordHit(ph.entry, 'fuzzy_en', ph.matchedText, Math.round(68 + ph.avg * 20));
-      for (let k = ph.start; k < ph.end; k++) exactMatchedIdx.add(k);
+  if (enableFuzzy) {
+    // 3. 英文多词短语模糊匹配（覆盖 83% 多词医学词条）
+    if (enWordSeq.length >= 2) {
+      for (const ph of findFuzzyEnPhrases(enWordSeq, idx, dept).slice(0, 6)) {
+        recordHit(ph.entry, 'fuzzy_en', ph.matchedText, Math.round(68 + ph.avg * 20));
+        for (let k = ph.start; k < ph.end; k++) exactMatchedIdx.add(k);
+      }
     }
-  }
 
-  // 4. 英文拆词合并匹配（he materia → hematuria, iv profen → ibuprofen, colon ososccopy → colonoscopy）
-  for (let i = 0; i < enWordSeq.length - 1; i++) {
-    if (exactMatchedIdx.has(i) || exactMatchedIdx.has(i + 1)) continue;
-    const a = enWordSeq[i];
-    const b = enWordSeq[i + 1];
-    if (EN_SPLIT_BLOCK.has(a) || EN_SPLIT_BLOCK.has(b)) continue;
-    const merged = a + b;
-    const mergedSpace = `${a} ${b}`;
-    const directTarget = EN_ASR_DIRECT_FIX[mergedSpace] || EN_ASR_DIRECT_FIX[merged];
-    if (directTarget) {
-      const de = idx.enSingleExact.get(stemEnWord(directTarget));
-      if (de) {
-        recordHit(de, 'split_en', mergedSpace, 86);
+    // 4. 英文拆词合并匹配（he materia → hematuria, iv profen → ibuprofen, colon ososccopy → colonoscopy）
+    for (let i = 0; i < enWordSeq.length - 1; i++) {
+      if (exactMatchedIdx.has(i) || exactMatchedIdx.has(i + 1)) continue;
+      const a = enWordSeq[i];
+      const b = enWordSeq[i + 1];
+      if (EN_SPLIT_BLOCK.has(a) || EN_SPLIT_BLOCK.has(b)) continue;
+      const merged = a + b;
+      const mergedSpace = `${a} ${b}`;
+      const directTarget = EN_ASR_DIRECT_FIX[mergedSpace] || EN_ASR_DIRECT_FIX[merged];
+      if (directTarget) {
+        const de = idx.enSingleExact.get(stemEnWord(directTarget));
+        if (de) {
+          recordHit(de, 'split_en', mergedSpace, 86);
+          exactMatchedIdx.add(i);
+          exactMatchedIdx.add(i + 1);
+          continue;
+        }
+      }
+      if (a.length < 2 || b.length < 3 || (a.length + b.length) < 6 || (a.length + b.length) > 20) continue;
+      if (EN_COMMON_STOPWORDS.has(a) || EN_COMMON_STOPWORDS.has(b)) continue;
+      if (idx.enSingleExact.has(stemEnWord(a)) || idx.enSingleExact.has(stemEnWord(b))) continue;
+      const exact = idx.enSingleExact.get(stemEnWord(merged));
+      if (exact && exact.tier === 1) {
+        recordHit(exact, 'split_en', mergedSpace, 82);
         exactMatchedIdx.add(i);
         exactMatchedIdx.add(i + 1);
         continue;
       }
+      const fuzzy = findBestSingleEnMatch(merged, idx, dept, 0.72);
+      if (fuzzy && fuzzy.entry.tier === 1) {
+        recordHit(fuzzy.entry, 'split_en', mergedSpace, 76);
+        exactMatchedIdx.add(i);
+        exactMatchedIdx.add(i + 1);
+      }
     }
-    if (a.length < 2 || b.length < 3 || (a.length + b.length) < 6 || (a.length + b.length) > 20) continue;
-    if (EN_COMMON_STOPWORDS.has(a) || EN_COMMON_STOPWORDS.has(b)) continue;
-    if (idx.enSingleExact.has(stemEnWord(a)) || idx.enSingleExact.has(stemEnWord(b))) continue;
-    const exact = idx.enSingleExact.get(stemEnWord(merged));
-    if (exact && exact.tier === 1) {
-      recordHit(exact, 'split_en', mergedSpace, 82);
-      exactMatchedIdx.add(i);
-      exactMatchedIdx.add(i + 1);
-      continue;
-    }
-    const fuzzy = findBestSingleEnMatch(merged, idx, dept, 0.72);
-    if (fuzzy && fuzzy.entry.tier === 1) {
-      recordHit(fuzzy.entry, 'split_en', mergedSpace, 76);
-      exactMatchedIdx.add(i);
-      exactMatchedIdx.add(i + 1);
-    }
-  }
 
-  // 5. 英文单词级模糊匹配（医学音近 + Damerau-Levenshtein）
-  for (let i = 0; i < enWordSeq.length; i++) {
-    if (exactMatchedIdx.has(i)) continue;
-    const tok = enWordSeq[i];
-    if (tok.length < 5 || !/^[a-z-]+$/.test(tok) || EN_COMMON_STOPWORDS.has(tok)) continue;
-    const best = findBestSingleEnMatch(tok, idx, dept, 0.68);
-    if (best) recordHit(best.entry, 'fuzzy_en', tok, Math.round(62 + best.sim * 20));
+    // 5. 英文单词级模糊匹配（医学音近 + Damerau-Levenshtein）
+    for (let i = 0; i < enWordSeq.length; i++) {
+      if (exactMatchedIdx.has(i)) continue;
+      const tok = enWordSeq[i];
+      if (tok.length < 5 || !/^[a-z-]+$/.test(tok) || EN_COMMON_STOPWORDS.has(tok)) continue;
+      const best = findBestSingleEnMatch(tok, idx, dept, 0.68);
+      if (best) recordHit(best.entry, 'fuzzy_en', tok, Math.round(62 + best.sim * 20));
+    }
   }
 
   return [...hitMap.values()]
@@ -1453,7 +1462,7 @@ export function searchGlossary(query, {dept = '', role = 'interpreter', limit = 
 
   // 5) 若直接匹配数量不足，叠加智能模糊纠错召回（支持用户输入拼错的英文/同音词）
   if (hitMap.size < limit) {
-    const fuzzyHits = matchTerms(raw, {dept, role, limit});
+    const fuzzyHits = matchTerms(raw, {dept, role, limit, enableFuzzy: true});
     for (const fh of fuzzyHits) {
       const existingItem = idx.zhMap.get(fh.zh);
       if (existingItem && !hitMap.has(existingItem.zh)) {

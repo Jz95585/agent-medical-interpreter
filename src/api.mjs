@@ -1197,10 +1197,12 @@ async function route(request, env) {
     const role = body.role === 'doctor' ? 'doctor' : 'interpreter';
     const dept = body.dept || '';
     const rawText = String(body.text || '');
-    const {correctedText, corrections} = correctMedicalText(rawText, {dept});
-    // 对纠偏后的小写规范文本做术语匹配，避免 SenseVoice 全大写/拼写错误导致漏弹词；同时补充原文本兜底
+    const enableFuzzy = String(env.ASR_AUTO_CORRECT || '0').trim() === '1';
+    const {correctedText, corrections} = correctMedicalText(rawText, {dept, enableFuzzy});
+    // 默认仅做无损大小写规范化 + 精确/别名/英美拼写归一弹词（杜绝日常词被过度纠偏为医学词）；
+    // 若显式设置 ASR_AUTO_CORRECT=1（旧版 sense-voice 小模型兼容），才开启模糊自动纠偏。
     const matchTarget = correctedText || rawText;
-    const terms = matchTerms(matchTarget, {dept, role, limit: Number(body.limit) || 8});
+    const terms = matchTerms(matchTarget, {dept, role, limit: Number(body.limit) || 8, enableFuzzy});
     const excludeImageIds = Array.isArray(body.excludeImageIds) ? body.excludeImageIds : [];
     const imgHits = searchImages(matchTarget, {dept, limit: 2, minScore: 14, excludeIds: excludeImageIds});
     const m3dHits = search3dModels(matchTarget, {dept, limit: 1, minScore: 16, excludeIds: excludeImageIds});
@@ -1336,12 +1338,13 @@ async function route(request, env) {
     if (!r.ok) {
       return new Response(rawResp, {status: r.status, headers: {'Content-Type': r.headers.get('content-type') || 'application/json'}});
     }
-    // 对离线 ASR 输出统一执行：英文全大写→小写规范化 + 中英医学白名单纠偏
+    // 对离线 ASR 输出执行无损英文大小写规范化；仅当显式开启 ASR_AUTO_CORRECT=1 时才执行模糊自动改写
     try {
       const data = JSON.parse(rawResp);
+      const enableFuzzy = String(env.ASR_AUTO_CORRECT || '0').trim() === '1';
       if (typeof data.text === 'string' && data.text.trim()) {
         const origText = data.text;
-        const {correctedText, corrections} = correctMedicalText(origText, {dept});
+        const {correctedText, corrections} = correctMedicalText(origText, {dept, enableFuzzy});
         if (corrections.length || correctedText !== origText) {
           data.rawText = data.rawText || normalizeEnglishCase(origText);
           data.text = correctedText;

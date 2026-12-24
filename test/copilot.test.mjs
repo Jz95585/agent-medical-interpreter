@@ -84,19 +84,19 @@ test('assessPatientRisk 发往云端大模型的请求体 0 字节包含敏感�
   assert.ok(out.riskAlerts.some(r => r.title.includes('MRI')));
 });
 
-test('本地双语术语引擎：支持精确匹配、中文同音纠错、英文模糊纠错与科室热词导出', () => {
+test('本地双语术语引擎：默认精确保真，显式开启 enableFuzzy 支持中文同音/英文模糊纠错与科室热词导出', () => {
   assert.ok(glossarySize() >= 30, '初始双语医学词典应包含高频术语');
 
-  // 1) 中文同音错字纠错（身较痛→肾绞痛、雪尿→血尿、造影记→造影剂）
-  const fuzzyZh = matchTerms('患者昨晚突发严重身较痛，小便有雪尿，检查可能需要打造影记。', {dept: '泌尿外科', role: 'interpreter'});
+  // 1) 中文同音错字纠错（兼容旧版小模型需显式 enableFuzzy: true）
+  const fuzzyZh = matchTerms('患者昨晚突发严重身较痛，小便有雪尿，检查可能需要打造影记。', {dept: '泌尿外科', role: 'interpreter', enableFuzzy: true});
   const zhNames = fuzzyZh.map(x => x.zh);
   assert.ok(zhNames.includes('肾绞痛'), '应同音纠错命中肾绞痛');
   assert.ok(zhNames.includes('血尿'), '应同音纠错命中血尿');
   assert.ok(zhNames.includes('造影剂'), '应同音纠错命中造影剂');
   assert.equal(fuzzyZh.find(x => x.zh === '肾绞痛').corrected, true);
 
-  // 2) 英文精确 + 编辑距离模糊纠错（hydronephrosys → hydronephrosis）
-  const fuzzyEn = matchTerms('We should check for hydronephrosys and hematuria first.', {dept: '泌尿外科', role: 'doctor'});
+  // 2) 英文精确 + 显式模糊纠错（hydronephrosys → hydronephrosis）
+  const fuzzyEn = matchTerms('We should check for hydronephrosys and hematuria first.', {dept: '泌尿外科', role: 'doctor', enableFuzzy: true});
   assert.ok(fuzzyEn.some(x => x.zh === '肾积水' && x.corrected === true), '应模糊纠错命中肾积水');
   assert.ok(fuzzyEn.some(x => x.zh === '血尿' && x.corrected === false), '应精确命中血尿');
   assert.ok(fuzzyEn[0].doctorTip.length > 0, '医生视角术语卡应含外语表达参考');
@@ -130,11 +130,12 @@ test('Copilot API 端到端 & 严禁现场语音回退云端 ASR 隐私护栏', 
   const bData = await rBrief.json();
   assert.ok(bData.cultureAlerts.some(c => c.tag === '耶和华见证人'));
 
-  // 2) /api/copilot/terms
-  const rTerms = await post(s.base, '/api/copilot/terms', {text: '身较痛伴雪尿', dept: '泌尿外科', role: 'interpreter'});
+  // 2) /api/copilot/terms（默认精确保真弹词）
+  const rTerms = await post(s.base, '/api/copilot/terms', {text: '患者突发肾绞痛伴血尿', dept: '泌尿外科', role: 'interpreter'});
   assert.equal(rTerms.status, 200);
   const tData = await rTerms.json();
   assert.ok(tData.terms.some(x => x.zh === '肾绞痛'));
+  assert.ok(tData.terms.some(x => x.zh === '血尿'));
 
   // 3) /api/copilot/hotwords
   const rHot = await fetch(s.base + '/api/copilot/hotwords?dept=' + encodeURIComponent('泌尿外科'));
@@ -188,7 +189,28 @@ test('Copilot API 端到端 & 严禁现场语音回退云端 ASR 隐私护栏', 
   assert.equal(asrData.text, '患者有肾绞痛和血尿');
   assert.equal(asrData.bytes, 64);
 
-  // 8) 离线 ASR 误听专业药物/疾病名时，/api/copilot/asr 自动应用医学白名单同音纠偏
+  // 8) 默认关闭自动纠偏（ASR_AUTO_CORRECT=0）：字幕原样保真，避免过度纠偏日常英文/中文词；显式开启 ASR_AUTO_CORRECT=1 才启用兼容纠偏
+  const localAsrMixed = await new Promise(resolve => {
+    const srv = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        res.writeHead(200, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({text: 'My brother and teacher had chicken for dinner in the office this evening while waiting.'}));
+      });
+    });
+    srv.listen(0, '127.0.0.1', () => resolve({port: srv.address().port, close: () => new Promise(r => srv.close(r))}));
+  });
+  t.after(() => localAsrMixed.close());
+  const sDefault = await startServer({LOCAL_ASR_URL: `http://127.0.0.1:${localAsrMixed.port}/asr`});
+  t.after(() => sDefault.stop());
+  const rDefault = await fetch(sDefault.base + '/api/copilot/asr', {
+    method: 'POST', headers: {'Content-Type': 'audio/wav'}, body: Buffer.alloc(64),
+  });
+  assert.equal(rDefault.status, 200);
+  const defData = await rDefault.json();
+  assert.equal(defData.text, 'My brother and teacher had chicken for dinner in the office this evening while waiting.');
+  assert.equal((defData.corrections || []).length, 0, '默认模式不得将日常英文词误改为医学术语');
+
   const localAsrTypo = await new Promise(resolve => {
     const srv = http.createServer((req, res) => {
       req.resume();
@@ -200,28 +222,28 @@ test('Copilot API 端到端 & 严禁现场语音回退云端 ASR 隐私护栏', 
     srv.listen(0, '127.0.0.1', () => resolve({port: srv.address().port, close: () => new Promise(r => srv.close(r))}));
   });
   t.after(() => localAsrTypo.close());
-  const sTypo = await startServer({LOCAL_ASR_URL: `http://127.0.0.1:${localAsrTypo.port}/asr`});
+  const sTypo = await startServer({LOCAL_ASR_URL: `http://127.0.0.1:${localAsrTypo.port}/asr`, ASR_AUTO_CORRECT: '1'});
   t.after(() => sTypo.stop());
   const rTypo = await fetch(sTypo.base + '/api/copilot/asr', {
     method: 'POST', headers: {'Content-Type': 'audio/wav', 'X-Copilot-Dept': encodeURIComponent('心血管内科')}, body: Buffer.alloc(64),
   });
   assert.equal(rTypo.status, 200);
   const typoData = await rTypo.json();
-  assert.ok(typoData.text.includes('氨氯地平'), '应纠偏“安绿地平”→“氨氯地平”，实际：' + typoData.text);
-  assert.ok(typoData.text.includes('二甲双胍'), '应纠偏“二假双瓜”→“二甲双胍”，实际：' + typoData.text);
-  assert.ok(typoData.text.includes('头孢曲松'), '应纠偏“头包曲松”→“头孢曲松”，实际：' + typoData.text);
+  assert.ok(typoData.text.includes('氨氯地平'), '显式开启 ASR_AUTO_CORRECT=1 应纠偏“安绿地平”→“氨氯地平”，实际：' + typoData.text);
+  assert.ok(typoData.text.includes('二甲双胍'), '显式开启 ASR_AUTO_CORRECT=1 应纠偏“二假双瓜”→“二甲双胍”，实际：' + typoData.text);
+  assert.ok(typoData.text.includes('头孢曲松'), '显式开启 ASR_AUTO_CORRECT=1 应纠偏“头包曲松”→“头孢曲松”，实际：' + typoData.text);
   assert.ok(typoData.corrections.length >= 3);
 });
 
-test('扩展权威医学/药物/ICD-11 词库：规模、精准弹词、全汉字同音纠错与日常对话零误伤', () => {
+test('扩展权威医学/药物/ICD-11 词库：规模、精准弹词、可选同音纠错与日常对话零误伤', () => {
   const stats = glossaryStats();
   assert.ok(stats.total >= 15000, '融合词库应包含 15,000+ 条权威术语，实际：' + stats.total);
   assert.ok(stats.byCategory.drug >= 1000, '药物词条应 >= 1000，实际：' + stats.byCategory.drug);
   assert.ok(stats.byCategory.disease >= 10000, '疾病词条应 >= 10000，实际：' + stats.byCategory.disease);
 
-  // 1) 复杂临床句同音纠偏 + 弹词（覆盖药物、疾病、检查）
+  // 1) 显式开启 enableFuzzy 时，复杂临床句同音纠偏 + 弹词（覆盖药物、疾病、检查）
   const noisy = '医生开了安绿地平和阿莫希林，排查急兴兰尾炎和心芳颤动，再查个超生心动图';
-  const {correctedText, corrections} = correctMedicalText(noisy, {dept: '心血管内科'});
+  const {correctedText, corrections} = correctMedicalText(noisy, {dept: '心血管内科', enableFuzzy: true});
   assert.ok(correctedText.includes('氨氯地平'));
   assert.ok(correctedText.includes('阿莫西林'));
   assert.ok(correctedText.includes('急性阑尾炎'));
@@ -229,7 +251,7 @@ test('扩展权威医学/药物/ICD-11 词库：规模、精准弹词、全汉�
   assert.ok(correctedText.includes('超声心动图'));
   assert.ok(corrections.length >= 5);
 
-  const hits = matchTerms(noisy, {dept: '心血管内科', role: 'interpreter', limit: 10});
+  const hits = matchTerms(noisy, {dept: '心血管内科', role: 'interpreter', limit: 10, enableFuzzy: true});
   const zhSet = new Set(hits.map(h => h.zh));
   for (const expected of ['氨氯地平', '阿莫西林', '急性阑尾炎', '心房颤动', '超声心动图']) {
     assert.ok(zhSet.has(expected), `应弹出候选词「${expected}」，实际命中：${[...zhSet].join('、')}`);
@@ -238,9 +260,9 @@ test('扩展权威医学/药物/ICD-11 词库：规模、精准弹词、全汉�
   assert.ok(afib.en.toLowerCase().includes('atrial fibrillation'));
   assert.ok(afib.code || afib.source, '扩展词条应携带权威出处或 ICD-11 编码');
 
-  // 2) 日常对话与医学科普口语零误伤：寒暄与常规表述绝不能被同音误改写（如 通风→痛风、会攻击→喙肱肌、是真→湿疹、水中→水肿、真就→针灸）
+  // 2) 日常对话与医学科普口语零误伤（无论默认模式还是开启 enableFuzzy，均不得误改写）
   const casual = '您好，我今天有点不舒服，大概有一个月没睡好了，请问怎么挂号，谢谢医生';
-  const casualRes = correctMedicalText(casual);
+  const casualRes = correctMedicalText(casual, {enableFuzzy: true});
   assert.equal(casualRes.correctedText, casual, '日常问诊寒暄不得被同音误替换：' + JSON.stringify(casualRes.corrections));
   assert.equal(casualRes.corrections.length, 0);
 
@@ -251,11 +273,13 @@ test('扩展权威医学/药物/ICD-11 词库：规模、精准弹词、全汉�
     '把毛巾泡在水中，别心急，我真就不去了，未经允许不要迈向那一步。',
   ];
   for (const s of realWorldSamples) {
-    const r = correctMedicalText(s);
-    assert.equal(r.correctedText, s, `中文常规表达不得被过度纠偏：「${s}」→「${r.correctedText}」(${JSON.stringify(r.corrections)})`);
-    assert.equal(r.corrections.length, 0);
+    for (const enableFuzzy of [false, true]) {
+      const r = correctMedicalText(s, {enableFuzzy});
+      assert.equal(r.correctedText, s, `中文常规表达不得被过度纠偏(fuzzy=${enableFuzzy})：「${s}」→「${r.correctedText}」(${JSON.stringify(r.corrections)})`);
+      assert.equal(r.corrections.length, 0);
+    }
   }
-  const fluHits = matchTerms('还有一种更严重的情况，它可能会攻击我们的心脏，是真的会死人的，请开窗通风。', {role: 'interpreter'});
+  const fluHits = matchTerms('还有一种更严重的情况，它可能会攻击我们的心脏，是真的会死人的，请开窗通风。', {role: 'interpreter', enableFuzzy: true});
   const fluNames = fluHits.map(x => x.zh);
   assert.ok(!fluNames.includes('喙肱肌'), '“会攻击”不得误弹“喙肱肌”');
   assert.ok(!fluNames.includes('痛风'), '“通风”不得误弹“痛风”');
@@ -270,12 +294,29 @@ test('扩展权威医学/药物/ICD-11 词库：规模、精准弹词、全汉�
   assert.ok(elapsed < 250, `100 次匹配耗时过长：${elapsed}ms`);
 });
 
-test('英文 ASR 小写规范化、拼写/拆分/多词/英美式纠偏与日常英文零误伤', () => {
-  // 1) SenseVoice 全大写转小写，保留医学缩写
+test('英文 ASR 默认保真零过度纠偏（保留大小写规范与英美拼写归一），显式 enableFuzzy 兼容旧模型', () => {
+  // 1) 无损英文全大写转小写，保留医学缩写
   const norm = normalizeEnglishCase('THE PATIENT NEEDS A CT MRI ECG CBC AND HBA1C TEST FOR COPD AND HIV');
   assert.equal(norm, 'the patient needs a CT MRI ECG CBC and HbA1c test for COPD and HIV');
 
-  // 2) 真实 SenseVoice 英文误听（单字、多词、拆分、英式拼写、严重变形）
+  // 2) 默认模式：常见日常英文词 100% 零篡改、零误弹医学术语（彻底根治 chicken→cocaine / brother→proteinuria / waiting→fainting 等过度纠偏）
+  const everydayEn = 'My brother, sister, student, and teacher had chicken for dinner in the office this evening while waiting, running, calling, and talking about the future and October today; nothing someone said mattered anymore.';
+  const defRes = correctMedicalText(everydayEn);
+  assert.equal(defRes.correctedText, everydayEn, '默认模式不得改写日常英文句子：' + JSON.stringify(defRes.corrections));
+  assert.equal(defRes.corrections.length, 0);
+  const defHits = matchTerms(everydayEn, {limit: 12});
+  assert.equal(defHits.length, 0, '默认模式日常英文不得误弹医学术语：' + JSON.stringify(defHits.map(x => `${x.zh}(${x.en})`)));
+
+  // 3) 默认模式：真实英文临床词（含英美拼写归一 & 全大写转小写）精准弹词且不篡改原文
+  const cleanClinical = correctMedicalText('PATIENT HAS HAEMATURIA AND OEDEMA AND TAKES PARACETAMOL AND AMOXICILLIN');
+  assert.equal(cleanClinical.correctedText, 'patient has haematuria and oedema and takes paracetamol and amoxicillin');
+  assert.equal(cleanClinical.corrections.length, 0);
+  const clinicalHits = matchTerms(cleanClinical.correctedText, {limit: 10}).map(x => x.zh);
+  for (const z of ['血尿', '水肿', '阿莫西林']) {
+    assert.ok(clinicalHits.includes(z), `默认精确+英美归一应命中「${z}」，实际：${clinicalHits.join('、')}`);
+  }
+
+  // 4) 显式开启 enableFuzzy=true：兼容旧版 SenseVoice 严重误听（单字、多词、拆分、英式拼写）
   const cases = [
     ['DOES THE PATIENT HAVE HEMATTURIA OR HYDRONEPHROSYS', ['血尿', '肾积水']],
     ['WE PRESCRIBED AOXCILIN AND IV PROFEN FOR NUONIA', ['阿莫西林', '布洛芬', '肺炎']],
@@ -285,16 +326,16 @@ test('英文 ASR 小写规范化、拼写/拆分/多词/英美式纠偏与日常
     ['PATIENT HAS HAEMATURIA AND OEDEMA WITH METRX EATE', ['血尿', '水肿', '甲氨蝶呤']],
   ];
   for (const [raw, expectedZhs] of cases) {
-    const corr = correctMedicalText(raw);
+    const corr = correctMedicalText(raw, {enableFuzzy: true});
     assert.ok(corr.correctedText === corr.correctedText.replace(/[A-Z]+/g, m => ['CT', 'MRI', 'ECG', 'EKG', 'CBC', 'ICU', 'HIV', 'COPD'].includes(m) ? m : m.toLowerCase()), '输出应已完成小写规范化：' + corr.correctedText);
-    const hits = matchTerms(corr.correctedText, {limit: 12});
+    const hits = matchTerms(corr.correctedText, {limit: 12, enableFuzzy: true});
     const zhSet = new Set(hits.map(h => h.zh));
     for (const z of expectedZhs) {
       assert.ok(zhSet.has(z) || [...zhSet].some(x => x.includes(z)), `句子「${raw}」纠偏为「${corr.correctedText}」后应命中「${z}」，实际：${[...zhSet].join('、')}`);
     }
   }
 
-  // 3) 全大写日常英文零误伤（不得把 OR/WE/TO/IN/HE/IV 误命中成英文缩写术语）
+  // 5) 全大写日常英文零误伤（不得把 OR/WE/TO/IN/HE/IV 误命中成英文缩写术语）
   const casualEn = 'WE WANT TO CHECK IF HE OR SHE IS IN GOOD CONDITION';
   const casualCorr = correctMedicalText(casualEn);
   assert.equal(casualCorr.correctedText, casualEn.toLowerCase());
@@ -302,11 +343,11 @@ test('英文 ASR 小写规范化、拼写/拆分/多词/英美式纠偏与日常
   const casualHits = matchTerms(casualCorr.correctedText, {limit: 10});
   assert.equal(casualHits.length, 0, '日常英文不得误命中术语缩写：' + JSON.stringify(casualHits.map(x => `${x.zh}(${x.en})`)));
 
-  // 4) 合法医学词保护：creatinine 不得被误纠偏成 proteinuria，同时 protonuria 正常纠偏为 proteinuria
-  const creat = correctMedicalText('You have elevated creatinine in protonuria.');
+  // 6) 合法医学词保护：creatinine 不得被误纠偏成 proteinuria
+  const creat = correctMedicalText('You have elevated creatinine in protonuria.', {enableFuzzy: true});
   assert.ok(creat.correctedText.includes('creatinine'), '合法词 creatinine 不得被覆盖：' + creat.correctedText);
   assert.ok(creat.correctedText.includes('proteinuria'), '错拼词 protonuria 应纠偏为 proteinuria：' + creat.correctedText);
-  const creatHits = matchTerms(creat.correctedText, {limit: 10}).map(x => x.zh);
+  const creatHits = matchTerms(creat.correctedText, {limit: 10, enableFuzzy: true}).map(x => x.zh);
   assert.ok(creatHits.includes('肾功能') && creatHits.includes('蛋白尿'), '应同时命中肾功能与蛋白尿：' + creatHits.join('、'));
 });
 
@@ -323,13 +364,13 @@ test('扩充多专科词库（19,800+ 含中医）与手动查词/修正术语 A
   assert.ok(searchGlossary('BC81').some(x => x.zh.includes('心房颤动') || (x.code || '').startsWith('BC81')));
   assert.ok(searchGlossary('心肾不交').some(x => x.zh === '心肾不交'), '应支持中医专科术语检索');
 
-  // 2) /api/copilot/search & /api/copilot/terms & /api/copilot/asr 英文小写与纠偏端到端
+  // 2) /api/copilot/search（保持模糊容错）& /api/copilot/terms & /api/copilot/asr（默认无损小写保真，显式 ASR_AUTO_CORRECT=1 才启用旧小模型模糊纠偏）
   const mockAsr = await new Promise(resolve => {
     const srv = http.createServer((req, res) => {
       req.resume();
       req.on('end', () => {
         res.writeHead(200, {'Content-Type': 'application/json'});
-        res.end(JSON.stringify({text: 'THE PATIENT TOOK AOXCILIN AND NEEDS A CT FOR HYPEOTENSION'}));
+        res.end(JSON.stringify({text: 'THE PATIENT TOOK AMOXICILLIN AND NEEDS A CT FOR HYPERTENSION'}));
       });
     });
     srv.listen(0, '127.0.0.1', () => resolve({port: srv.address().port, close: () => new Promise(r => srv.close(r))}));
@@ -343,7 +384,7 @@ test('扩充多专科词库（19,800+ 含中医）与手动查词/修正术语 A
   const sData = await rSearch.json();
   assert.ok(sData.items.some(x => x.zh === '血尿'));
 
-  const rTerms = await post(s.base, '/api/copilot/terms', {text: 'CHECK COLON OSOSCCOPY AND ECG', role: 'interpreter'});
+  const rTerms = await post(s.base, '/api/copilot/terms', {text: 'CHECK COLONOSCOPY AND ECG', role: 'interpreter'});
   assert.equal(rTerms.status, 200);
   const tData = await rTerms.json();
   assert.ok(tData.correctedText.includes('colonoscopy'));
@@ -356,9 +397,9 @@ test('扩充多专科词库（19,800+ 含中医）与手动查词/修正术语 A
   assert.equal(rAsr.status, 200);
   const asrData = await rAsr.json();
   assert.ok(asrData.text.startsWith('the patient took '), 'ASR 输出应为小写：' + asrData.text);
-  assert.ok(asrData.text.includes('amoxicillin'), 'ASR 输出应自动纠偏英文药物：' + asrData.text);
+  assert.ok(asrData.text.includes('amoxicillin'), 'ASR 应原样保真输出英文药物：' + asrData.text);
   assert.ok(asrData.text.includes('CT'), 'ASR 输出应保留大写 CT 缩写：' + asrData.text);
-  assert.ok(asrData.text.includes('hypertension'), 'ASR 输出应自动纠偏英文疾病：' + asrData.text);
+  assert.ok(asrData.text.includes('hypertension'), 'ASR 应原样保真输出英文疾病：' + asrData.text);
 
   // 3) 前端手动查词、单句字幕修正与可折叠多维术语卡 UI 契约
   const pubDir = path.resolve('public');

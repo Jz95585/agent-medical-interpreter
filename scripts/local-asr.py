@@ -55,6 +55,8 @@ ENGINE_SPECS = {
 ACTIVE_ENGINE = "qwen3-asr"
 ACTIVE_ENGINE_TAG = ENGINE_SPECS["qwen3-asr"]["tag"]
 MODEL_DIR = os.environ.get("ASR_MODEL_DIR") or ENGINE_SPECS["qwen3-asr"]["dir"]
+# 默认关闭自动改写纠偏（Qwen3-ASR 原生准确度高，避免把日常词误改为医学词）；旧版小模型可设 ASR_AUTO_CORRECT=1 开启
+ASR_AUTO_CORRECT = os.environ.get("ASR_AUTO_CORRECT", "0").strip() == "1"
 
 CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
 PURE_CJK_RE = re.compile(r"^[\u4e00-\u9fff]+$")
@@ -560,7 +562,10 @@ class Handler(BaseHTTPRequestHandler):
             stream.accept_waveform(sr, samples)
             RECOGNIZER.decode_stream(stream)
             raw_text = clean_text(stream.result.text)
-            text, corrections = CORRECTOR.correct(raw_text, dept) if CORRECTOR else (raw_text, [])
+            if ASR_AUTO_CORRECT and CORRECTOR:
+                text, corrections = CORRECTOR.correct(raw_text, dept)
+            else:
+                text, corrections = raw_text, []
             return self._send_json({
                 "text": text,
                 "rawText": raw_text,
