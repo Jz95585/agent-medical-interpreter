@@ -178,9 +178,62 @@ test('操作建议改写后的医生内容也必须重新进行病名复核', as
   const state = agentState();
   state.log = [];
   state.sqlQueries = [];
-  await assert.rejects(() => doctorTurn({AMI_BASE_URL: `http://127.0.0.1:${llm.address().port}/v1`, AMI_API_KEY: 't'}, state), /诊断复核/);
+  const result = await doctorTurn({AMI_BASE_URL: `http://127.0.0.1:${llm.address().port}/v1`, AMI_API_KEY: 't'}, state);
   assert.equal(reviews, 2);
-  assert.equal(state.log.length, 0, '未通过复核的改写内容不得进入对话');
+  assert.match(result.content, /主要不舒服|疼痛持续多久|疼痛.*多久/);
+  assert.doesNotMatch(result.content, /肾结石/);
+  assert.equal(state.log.length, 1, '复核失败后以安全追问继续演练，不再直接报错');
+});
+
+test('患者连续自诊复核失败时返回安全回答并继续演练', async t => {
+  const llm = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', chunk => { raw += chunk; });
+    req.on('end', () => {
+      const body = JSON.parse(raw);
+      const system = String(body.messages?.[0]?.content || '');
+      const content = system.includes('鉴别诊断教学过程审核员')
+        ? JSON.stringify({allowed: false, reason: '患者不得自我诊断'})
+        : system.includes('你是一名叫') ? 'I think I have kidney stones.' : '{}';
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({choices: [{message: {content}, finish_reason: 'stop'}]}));
+    });
+  });
+  await new Promise(resolve => llm.listen(0, '127.0.0.1', resolve));
+  t.after(() => llm.close());
+  const state = agentState();
+  state.settings.mode = 'm2';
+  state.log = [{role: 'doctor', content: 'How are you?'}, {role: 'doctor', content: 'What do you feel?'}];
+  const result = await patientTurn({AMI_BASE_URL: `http://127.0.0.1:${llm.address().port}/v1`, AMI_API_KEY: 't'}, state);
+  assert.match(result.content, /do not know what is causing it/);
+  assert.doesNotMatch(result.content, /kidney stones/);
+  assert.equal(state.log.length, 3, '患者复核失败后以安全回答继续，不抛出 502');
+});
+
+test('法语与西班牙语患者复核失败后使用对应语种安全回复', async t => {
+  const llm = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', chunk => { raw += chunk; });
+    req.on('end', () => {
+      const body = JSON.parse(raw);
+      const system = String(body.messages?.[0]?.content || '');
+      const content = system.includes('鉴别诊断教学过程审核员')
+        ? JSON.stringify({allowed: false})
+        : system.includes('你是一名叫') ? 'Je pense avoir une maladie.' : '{}';
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({choices: [{message: {content}, finish_reason: 'stop'}]}));
+    });
+  });
+  await new Promise(resolve => llm.listen(0, '127.0.0.1', resolve));
+  t.after(() => llm.close());
+  for (const [language, expected] of [['法文', 'Je me sens simplement malade'], ['西班牙文', 'Solo me siento mal']]) {
+    const state = agentState();
+    state.settings.mode = 'm2';
+    state.patientInfo.language = language;
+    state.log = [{role: 'doctor', content: 'Comment allez-vous ?'}, {role: 'doctor', content: 'Que ressentez-vous ?'}];
+    const result = await patientTurn({AMI_BASE_URL: `http://127.0.0.1:${llm.address().port}/v1`, AMI_API_KEY: 't'}, state);
+    assert.ok(result.content.startsWith(expected), `${language} 不应回落为中文：${result.content}`);
+  }
 });
 
 test('模型清单只保留合法字段，异常输出回退到通用清单', () => {
@@ -273,6 +326,34 @@ test('病名复核服务异常时不得放行诊断', async t => {
   assert.equal(result.allowed, false);
 });
 
+test('病名复核服务连续异常时以安全追问继续演练', async t => {
+  const llm = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', chunk => { raw += chunk; });
+    req.on('end', () => {
+      const body = JSON.parse(raw);
+      const system = String(body.messages?.[0]?.content || '');
+      if (system.includes('鉴别诊断教学过程审核员')) {
+        res.writeHead(500, {'Content-Type': 'application/json'});
+        res.end('{}');
+        return;
+      }
+      const content = system.includes('鉴别诊断排查清单') ? '考虑肾结石。' : '{"order":[0]}';
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({choices: [{message: {content}, finish_reason: 'stop'}]}));
+    });
+  });
+  await new Promise(resolve => llm.listen(0, '127.0.0.1', resolve));
+  t.after(() => llm.close());
+  const state = agentState();
+  state.log = [];
+  state.sqlQueries = [];
+  const result = await doctorTurn({AMI_BASE_URL: `http://127.0.0.1:${llm.address().port}/v1`, AMI_API_KEY: 't'}, state);
+  assert.match(result.content, /主要不舒服|疼痛持续多久|疼痛.*多久/);
+  assert.doesNotMatch(result.content, /肾结石/);
+  assert.equal(state.log.length, 1);
+});
+
 async function runDrillTermination(t, {actor, retryReveals = false}) {
   let diagnosisChecks = 0;
   const llm = http.createServer((req, res) => {
@@ -345,11 +426,13 @@ test('模式3患者提前终止时也必须通过诊断完成度审核', async t
   assert.equal(diagnosisChecks, 1);
 });
 
-test('医生改写后仍报病名时不得把该病名发给用户', async t => {
+test('医生改写后仍报病名时改为安全追问并继续演练', async t => {
   const {response, data} = await runDrillTermination(t, {actor: 'doctor', retryReveals: true});
-  assert.equal(response.status, 502);
-  assert.match(data.error, /诊断复核/);
-  assert.ok(!data.next || !data.next.text.includes('肾结石'));
+  assert.equal(response.status, 200);
+  assert.equal(data.error, undefined);
+  assert.equal(data.next.speaker, 'doctor');
+  assert.match(data.next.text, /主要不舒服|疼痛持续多久|疼痛.*多久/);
+  assert.doesNotMatch(data.next.text, /肾结石/);
 });
 
 test('模式2患者也接收隐藏确诊状态且不得主动说病名', async t => {

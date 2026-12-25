@@ -40,6 +40,14 @@ function touch(sess) { sess.touched = Date.now(); }
 const archive = new Map();  // 已完成演练的导出档案：exportId → record（保留最近 30 份）
 export {archive}; // 供剧本库收藏读取演练存档
 
+function historyOwner(request) {
+  const cookie = String(request.headers.get('cookie') || '');
+  const pair = cookie.split(';').map(v => v.trim()).find(v => v.startsWith('ami_owner='));
+  if (!pair) return '';
+  const value = pair.slice('ami_owner='.length);
+  return /^[A-Za-z0-9_-]{6,80}$/.test(value) ? value : '';
+}
+
 function archiveRecord(kind, state, extra) {
   const exportId = 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   if (archive.size >= 30) archive.delete(archive.keys().next().value);
@@ -84,8 +92,10 @@ function sanitizeInterpreterName(raw) {
 
 function makeState(settings) {
   const sc = getScenario(settings.scenario);
+  const {ownerId = '', ...publicSettings} = settings;
   return {
-    settings,
+    settings: publicSettings,
+    ownerId,
     doctor: {
       name: sc.doctorName || '张医生',
       roleLabel: sc.roleLabel || '医生', // 单一来源：跟随场景配置（前台护士/医生）
@@ -142,7 +152,7 @@ async function persist(kind, state, extra = {}) {
   fs.mkdirSync(dir, {recursive: true});
   const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
   const base = `${state.settings.scenario}_${state.settings.interpreterType}_${kind}_${ts}`;
-  const content = JSON.stringify(recordOf(state, extra), null, 2);
+  const content = JSON.stringify(recordOf(state, {...extra, ownerId: state.ownerId || ''}), null, 2);
   for (let suffix = 0; ; suffix++) {
     const file = path.join(dir, `${base}${suffix ? `_${suffix}` : ''}.json`);
     try {
@@ -302,7 +312,7 @@ async function askTutor(env, body) {
   const disease = String(body.disease || '').slice(0, 60);
 
   // 检索：MSD 诊疗手册（专业版） + 人卫核心临床教材 + 职业口译伦理规范库 + 零成本英文权威医学文献增量库（Europe PMC/PubMed）
-  const queryJoined = [question, target?.text, disease].filter(Boolean).join(' ');
+  const queryJoined = [question, target?.text, target?.translated, disease].filter(Boolean).join(' ');
   const {hits: msdHits} = msd.search(queryJoined, 3);
   const bookHits = searchTextbooks(queryJoined, {topN: 2}).map(b => ({
     ...b,
@@ -439,6 +449,7 @@ async function runIntakeBranch(env, state, signal, send) {
 async function runAuto(env, body, send, signal, runId, stopCtrl) {
   const settings = {
     mode: 'auto',
+    ownerId: String(body.ownerId || ''),
     scenario: body.scenario || 'consult',
     interpreterType: listPersonas().some(p => p.id === body.interpreterType) ? body.interpreterType : 'professional',
     params: body.params || {},
@@ -589,6 +600,7 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
 async function drillStart(env, body) {
   const settings = {
     mode: 'drill',
+    ownerId: String(body.ownerId || ''),
     scenario: body.scenario || 'consult',
     interpreterType: listPersonas().some(p => p.id === body.interpreterType) ? body.interpreterType : 'professional',
     scoringMode: ['ai', 'human', 'dual'].includes(body.scoringMode) ? body.scoringMode : 'ai',
@@ -855,6 +867,7 @@ async function drillFinishScore(env, body) {
 async function m2Start(env, body) {
   const settings = {
     mode: 'm2',
+    ownerId: String(body.ownerId || ''),
     scenario: body.scenario || 'consult',
     interpreterType: 'medstaff', // 报告按「医护英语沟通」量规汇总，否则会回落到 professional 维度导致全 0
     params: body.params || {},
@@ -1360,6 +1373,7 @@ async function route(request, env) {
 
   if (routeName === 'POST /api/auto') {
     const body = await request.json().catch(() => ({}));
+    body.ownerId = historyOwner(request);
     const runId = String(body.runId || '').slice(0, 48) || newSessionId();
     const stopCtrl = new AbortController();
     autoRuns.set(runId, stopCtrl);
@@ -1377,6 +1391,7 @@ async function route(request, env) {
 
   if (routeName === 'POST /api/drill/start') {
     const body = await request.json().catch(() => ({}));
+    body.ownerId = historyOwner(request);
     return drillStart(env, body);
   }
 
@@ -1403,6 +1418,7 @@ async function route(request, env) {
 
   if (routeName === 'POST /api/m2/start') {
     const body = await request.json().catch(() => ({}));
+    body.ownerId = historyOwner(request);
     return m2Start(env, body);
   }
   if (routeName === 'POST /api/m2/turn') {
@@ -1419,30 +1435,22 @@ async function route(request, env) {
   }
 
   if (routeName === 'GET /api/history') {
+    const ownerId = historyOwner(request);
     const hasPage = url.searchParams.has('page') || url.searchParams.has('pageSize');
     if (hasPage) {
       const page = Number(url.searchParams.get('page')) || 1;
       const pageSize = Number(url.searchParams.get('pageSize')) || 10;
-      return json(listHistoryPage(undefined, {page, pageSize}));
+      return json(listHistoryPage(undefined, {page, pageSize, ownerId}));
     }
-    const items = listHistory();
+    const items = listHistory(undefined, {ownerId});
     return json({items, total: items.length, page: 1, pageSize: items.length || 10, totalPages: 1});
   }
 
   if (routeName.startsWith('GET /api/history/')) {
     const parts = url.pathname.split('/');
+    if (parts[4] === 'export') throw err('历史记录不提供 Word 重新下载。', 404);
     const id = decodeURIComponent(parts[3] || '');
-    const record = await readHistory(id);
-    if (parts[4] === 'export') {
-      const buf = buildScriptDocx(record);
-      return new Response(new Uint8Array(buf), {
-        headers: {
-          'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          'Content-Disposition': 'attachment; filename="AMI_history.docx"',
-          'Cache-Control': 'no-store',
-        },
-      });
-    }
+    const record = await readHistory(id, undefined, historyOwner(request));
     return json({record});
   }
 

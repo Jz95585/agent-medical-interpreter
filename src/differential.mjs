@@ -59,6 +59,22 @@ export async function buildDifferentialPlan(env, disease, refs, signal) {
   }
 }
 
+export function safeDifferentialFollowUp(state, doctorLanguage = '中文') {
+  const answered = (state?.log || []).filter(e => e.role === 'patient' && e.stage !== 'intake' && e.content).length;
+  const index = answered % FALLBACK_ITEMS.length;
+  if (/英|english/i.test(doctorLanguage)) {
+    return [
+      'When did the main discomfort start, and how has it changed since then?',
+      'Where exactly is the discomfort, what does it feel like, and how severe is it?',
+      'Does anything make the discomfort better or worse?',
+      'Have you noticed any other symptoms, or are there any usual symptoms that you definitely do not have?',
+      'Have you had similar problems or related illnesses before, and do you take any regular medicines or have any allergies?',
+      'Has the discomfort suddenly become much worse, or have you had confusion, breathing difficulty, or continuous bleeding?',
+    ][index];
+  }
+  return FALLBACK_ITEMS[index].question;
+}
+
 export function differentialPromptBlock(plan, role) {
   if (!plan?.disease || !plan.items?.length) return '';
   if (role === 'patient') {

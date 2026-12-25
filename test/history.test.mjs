@@ -7,6 +7,10 @@ import vm from 'node:vm';
 import {listHistory, readHistory} from '../src/history.mjs';
 import {startServer, post, root} from './helpers.mjs';
 
+const OWNER = 'owner-a-1234567890';
+const OTHER_OWNER = 'owner-b-1234567890';
+const auth = owner => ({headers: {Cookie: `ami_owner=${owner}`}});
+
 function fixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ami-history-'));
   const record = {
@@ -17,6 +21,7 @@ function fixture() {
     log: [{role: 'doctor', content: '哪里不舒服？'}, {role: 'patient', content: '腰痛'}],
     scores: [], humanScores: [], rounds: 1, report: {overall: 80},
     medicalRecord: {chiefComplaint: '腰痛'},
+    ownerId: OWNER,
   };
   fs.writeFileSync(path.join(dir, 'consult_professional_auto_20261220010101.json'), JSON.stringify(record));
   fs.writeFileSync(path.join(dir, 'broken.json'), '{bad');
@@ -25,35 +30,41 @@ function fixture() {
 
 test('历史列表读取有效本地存档并保留复盘摘要', () => {
   const {dir} = fixture();
-  const items = listHistory(dir);
+  const items = listHistory(dir, {ownerId: OWNER});
   assert.equal(items.length, 1);
   assert.equal(items[0].patientName, 'Maria');
   assert.equal(items[0].disease, '肾结石');
   assert.equal(items[0].rounds, 1);
   assert.equal(items[0].overall, 80);
   assert.equal(items[0].hasMedicalRecord, true);
+  assert.equal(listHistory(dir, {ownerId: OTHER_OWNER}).length, 0, '其他浏览器不得看到本人历史');
+  assert.equal(listHistory(dir, {ownerId: ''}).length, 0, '未绑定访问者时不公开历史');
 });
 
 test('历史读取拒绝路径穿越与不存在的存档', async () => {
   const {dir} = fixture();
-  await assert.rejects(() => readHistory('../secret.json', dir), /无效/);
-  await assert.rejects(() => readHistory('missing.json', dir), /不存在/);
+  await assert.rejects(() => readHistory('../secret.json', dir, OWNER), /无效/);
+  await assert.rejects(() => readHistory('missing.json', dir, OWNER), /不存在/);
+  await assert.rejects(() => readHistory('consult_professional_auto_20261220010101.json', dir, OTHER_OWNER), /不存在/);
 });
 
-test('历史 API 支持列表、只读详情与 Word 重新下载', async t => {
+test('历史 API 仅允许本人只读详情，并取消历史 Word 重新下载', async t => {
   const {dir} = fixture();
   const server = await startServer({HISTORY_DIR: dir});
   t.after(() => server.stop());
-  const list = await fetch(server.base + '/api/history').then(r => r.json());
+  const list = await fetch(server.base + '/api/history', auth(OWNER)).then(r => r.json());
   assert.equal(list.items.length, 1);
+  const otherList = await fetch(server.base + '/api/history', auth(OTHER_OWNER)).then(r => r.json());
+  assert.equal(otherList.items.length, 0);
   const id = list.items[0].id;
-  const detail = await fetch(server.base + '/api/history/' + encodeURIComponent(id)).then(r => r.json());
+  const detail = await fetch(server.base + '/api/history/' + encodeURIComponent(id), auth(OWNER)).then(r => r.json());
   assert.equal(detail.record.log.length, 2);
   assert.equal(detail.record.medicalRecord.chiefComplaint, '腰痛');
-  const exported = await fetch(server.base + '/api/history/' + encodeURIComponent(id) + '/export');
-  assert.equal(exported.status, 200);
-  assert.match(exported.headers.get('content-type'), /wordprocessingml/);
-  const bad = await fetch(server.base + '/api/history/..%2Fsecret.json');
+  const otherDetail = await fetch(server.base + '/api/history/' + encodeURIComponent(id), auth(OTHER_OWNER));
+  assert.equal(otherDetail.status, 404);
+  const exported = await fetch(server.base + '/api/history/' + encodeURIComponent(id) + '/export', auth(OWNER));
+  assert.equal(exported.status, 404, '历史 Word 下载接口必须关闭');
+  const bad = await fetch(server.base + '/api/history/..%2Fsecret.json', auth(OWNER));
   assert.equal(bad.status, 400);
 });
 
@@ -74,6 +85,41 @@ test('并行结束的同配置演练保留各自独立存档', async t => {
     assert.ok(fs.existsSync(path.join(root, 'output', name)));
     fs.rmSync(path.join(root, 'output', name), {force: true});
   }
+});
+
+test('新演练存档绑定当前浏览器且只能由本人读取', async t => {
+  const favoritesFile = path.join(os.tmpdir(), `ami-history-favorites-${process.pid}-${Date.now()}.json`);
+  const server = await startServer({FAVORITES_FILE: favoritesFile});
+  t.after(() => {
+    server.stop();
+    fs.rmSync(favoritesFile, {force: true});
+  });
+  const resp = await fetch(server.base + '/api/auto', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', ...auth(OWNER).headers},
+    body: JSON.stringify({runId: 'history-owner-test', scenario: 'consult', maxRounds: 1, params: {disease: '肾结石', country: '美国', language: '英文'}}),
+  });
+  const events = (await resp.text()).split('\n\n').filter(Boolean).map(chunk => {
+    const line = chunk.split('\n').find(l => l.startsWith('data: '));
+    return line ? JSON.parse(line.slice(6)) : null;
+  }).filter(Boolean);
+  const saved = events.find(e => e.type === 'done')?.saved;
+  const exportId = events.find(e => e.type === 'done')?.exportId;
+  assert.ok(saved);
+  assert.ok(exportId);
+  t.after(() => fs.rmSync(path.join(root, 'output', saved), {force: true}));
+  const record = JSON.parse(fs.readFileSync(path.join(root, 'output', saved), 'utf8'));
+  assert.equal(record.ownerId, OWNER);
+  assert.equal(record.settings.ownerId, undefined, '公开剧本设置不得携带访问者标识');
+  const favorite = await post(server.base, '/api/scripts/favorite', {exportId}).then(r => r.json());
+  const publicScript = await fetch(server.base + '/api/scripts/' + encodeURIComponent(favorite.id)).then(r => r.text());
+  assert.ok(!publicScript.includes(OWNER), '公开收藏剧本不得泄露访问者标识');
+  const mine = await fetch(server.base + '/api/history', auth(OWNER)).then(r => r.json());
+  const others = await fetch(server.base + '/api/history', auth(OTHER_OWNER)).then(r => r.json());
+  assert.equal(mine.items[0].id, saved);
+  assert.equal(others.items.length, 0);
+  const detail = await fetch(server.base + '/api/history/' + encodeURIComponent(saved), auth(OTHER_OWNER));
+  assert.equal(detail.status, 404);
 });
 
 test('历史全场朗读在播放中重新触发后仍能继续播放', async () => {
@@ -162,10 +208,13 @@ test('前端提供历史记录入口、只读详情、翻页控件、容器滚�
   assert.match(html, /id="historyPager"/);
   assert.match(html, /id="historyPrev"/);
   assert.match(html, /id="historyNext"/);
-  assert.match(js, /async function loadHistory\(/);
+  assert.match(js, /function ensureHistoryOwnerCookie\(\)/);
+  assert.match(js, /ami_owner=/);
+  assert.match(js, /ensureHistoryOwnerCookie\(\);/);
   assert.match(js, /async function openHistory\(/);
   assert.match(js, /\/api\/history\?page=/);
-  assert.match(js, /重新下载 Word/);
+  assert.doesNotMatch(js, /重新下载 Word/);
+  assert.doesNotMatch(js, /\/api\/history\/\$\{encodeURIComponent\(id\)\}\/export/);
   assert.match(js, /重新朗读/);
   assert.ok(js.includes("['补充说明', 'additionalNotes']"), '历史病历应展示补充说明');
   assert.ok(js.includes('record.medicalRecord.disclaimer'), '历史病历应展示教学免责声明');
@@ -184,6 +233,7 @@ test('前端提供历史记录入口、只读详情、翻页控件、容器滚�
     patientInfo: {name: 'Alice', language: '英文', disease_info: {disease_type: '肾结石'}},
     doctor: {name: '张医生', specialization: '泌尿外科'},
     interpreter: {name: 'Claire'},
+    ownerId: OWNER,
     log: [{role: 'doctor', content: '您好'}],
     rounds: 1,
   };
@@ -195,9 +245,9 @@ test('前端提供历史记录入口、只读详情、翻页控件、容器滚�
   }
   const server = await startServer({HISTORY_DIR: dir});
   t.after(() => server.stop());
-  const p1 = await fetch(server.base + '/api/history?page=1&pageSize=2').then(r => r.json());
-  const p2 = await fetch(server.base + '/api/history?page=2&pageSize=2').then(r => r.json());
-  const p3 = await fetch(server.base + '/api/history?page=3&pageSize=2').then(r => r.json());
+  const p1 = await fetch(server.base + '/api/history?page=1&pageSize=2', auth(OWNER)).then(r => r.json());
+  const p2 = await fetch(server.base + '/api/history?page=2&pageSize=2', auth(OWNER)).then(r => r.json());
+  const p3 = await fetch(server.base + '/api/history?page=3&pageSize=2', auth(OWNER)).then(r => r.json());
   assert.equal(p1.total, 5);
   assert.equal(p1.totalPages, 3);
   assert.equal(p1.items.length, 2);

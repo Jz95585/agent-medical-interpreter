@@ -11,7 +11,7 @@ import {doctorStylePrompt, patientPersonalityPrompt, religionProfilePrompt, diet
 import {normalizeLang, isSameLang, langMismatch, bigramOverlap, checkTranslationL1, verifyTranslationQA} from './turn-state.mjs';
 import {ethicsSystemBlock} from './ethics.mjs';
 import {queryOnlineMedicalKB} from './online-kb.mjs';
-import {buildDifferentialPlan, differentialPromptBlock, differentialAuditText, reviewDiagnosisReveal} from './differential.mjs';
+import {buildDifferentialPlan, differentialPromptBlock, differentialAuditText, reviewDiagnosisReveal, safeDifferentialFollowUp} from './differential.mjs';
 
 // ─── 终止判断（修复版：正文 + 结尾 TERMINATE 均识别）───
 function isTerminate(text) {
@@ -427,13 +427,17 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
     const reveal = await reviewDiagnosisReveal(env, state, content, signal);
     if (!reveal.allowed) {
       terminated = false;
-      const retry = await callWithLangCheck(env, doctorSystemPrompt(state),
-        `${prompt}\n\n你上一条草稿提前透露了确诊病名，但鉴别诊断尚未完成（${reveal.reason || '仍有关键排查项未完成'}）。请不要说出或暗示该病名，只选择当前最有价值的一项继续自然问诊。`,
-        dl, {max: 500, temperature: 0.3, tag: 'doctor_differential_retry', signal}, signal);
-      const corrected = stripTerminate(retry);
-      const retryReview = await reviewDiagnosisReveal(env, state, corrected, signal);
-      if (!retryReview.allowed) throw err('诊断复核未通过，请继续完成排查后再给出诊断。', 502);
-      content = corrected;
+      try {
+        const retry = await callWithLangCheck(env, doctorSystemPrompt(state),
+          `${prompt}\n\n你上一条草稿提前透露了确诊病名，但鉴别诊断尚未完成（${reveal.reason || '仍有关键排查项未完成'}）。请不要说出或暗示该病名，只选择当前最有价值的一项继续自然问诊。`,
+          dl, {max: 500, temperature: 0.3, tag: 'doctor_differential_retry', signal}, signal);
+        const corrected = stripTerminate(retry);
+        const retryReview = await reviewDiagnosisReveal(env, state, corrected, signal);
+        content = retryReview.allowed ? corrected : safeDifferentialFollowUp(state, dl);
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        content = safeDifferentialFollowUp(state, dl);
+      }
     }
   }
 
@@ -453,7 +457,7 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
       content = check.corrected.trim();
       if (state.differentialPlan) {
         const correctedReview = await reviewDiagnosisReveal(env, state, content, signal);
-        if (!correctedReview.allowed) throw err('诊断复核未通过，请继续完成排查后再给出诊断。', 502);
+        if (!correctedReview.allowed) content = safeDifferentialFollowUp(state, dl);
       }
     }
   }
@@ -588,6 +592,19 @@ function patientSystemPrompt(state, belief = '', diet = '', taboo = '') {
   );
 }
 
+function safePatientReply(language) {
+  const replies = {
+    英文: 'I just feel unwell. I do not know what is causing it, and I would like the doctor’s advice.',
+    日文: '具合が悪いだけで、原因となる病名は分かりません。医師の判断を聞きたいです。',
+    法文: 'Je me sens simplement malade. Je ne connais pas la cause et je souhaite l’avis du médecin.',
+    法语: 'Je me sens simplement malade. Je ne connais pas la cause et je souhaite l’avis du médecin.',
+    西班牙文: 'Solo me siento mal. No sé qué lo está causando y me gustaría saber la opinión del médico.',
+    西班牙语: 'Solo me siento mal. No sé qué lo está causando y me gustaría saber la opinión del médico.',
+    韩文: '몸이 아플 뿐이며 어떤 병인지는 모르겠습니다. 의사의 판단을 듣고 싶습니다.',
+  };
+  return replies[normalizeLang(language)] || '我只是觉得不舒服，具体是什么病我也不清楚，想请医生帮我判断。';
+}
+
 async function patientTurn(env, state, signal) {
   const info = state.patientInfo;
   const view = patientView(state);
@@ -635,13 +652,17 @@ ${state.terminationBlocked ? `注意：对话还不能结束，医生尚未完�
     const reveal = await reviewDiagnosisReveal(env, state, content, signal, 'patient');
     if (!reveal.allowed) {
       terminated = false;
-      const retry = await callWithLangCheck(env, system,
-        `${prompt}\n\n你上一条草稿主动说出或暗示了疾病诊断。患者不知道后台确诊结果，请只描述自己的症状、病史、感受或疑问，不要说出任何疾病名称，也不要自行诊断。`,
-        info.language, {max: 500, temperature: 0.3, tag: 'patient_differential_retry', signal}, signal);
-      const corrected = stripTerminate(retry);
-      const retryReview = await reviewDiagnosisReveal(env, state, corrected, signal, 'patient');
-      if (!retryReview.allowed) throw err('患者诊断信息复核未通过，请继续回答症状与病史。', 502);
-      content = corrected;
+      try {
+        const retry = await callWithLangCheck(env, system,
+          `${prompt}\n\n你上一条草稿主动说出或暗示了疾病诊断。患者不知道后台确诊结果，请只描述自己的症状、病史、感受或疑问，不要说出任何疾病名称，也不要自行诊断。`,
+          info.language, {max: 500, temperature: 0.3, tag: 'patient_differential_retry', signal}, signal);
+        const corrected = stripTerminate(retry);
+        const retryReview = await reviewDiagnosisReveal(env, state, corrected, signal, 'patient');
+        content = retryReview.allowed ? corrected : safePatientReply(info.language);
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        content = safePatientReply(info.language);
+      }
     }
   }
   state.log.push({role: 'patient', content});
@@ -1355,10 +1376,11 @@ async function tutorAnswer(env, {question, transcript, target, refs, doctorLangu
     {role: 'system', content: `你是医疗口译演练台的答疑助教，面向正在训练的学生。学生刚经历或旁观了一场医疗口译演练，就演练内容向你提问。
 回答要求：
 1. 直接回答问题，紧扣演练中的具体语句与上下文，给出可操作的建议；涉及改译时给出改写示例（保留原语言）。
-2. 若学生针对某一句提问，必须先引用该句原文与译文，再指出具体问题；学生译文已准确时明确说「这句翻译准确」，不要强行找问题或给出无关修改建议。
-3. 从语言表达、医学知识、诊疗流程、口译职业规范（伦理）等角度中，只展开与问题相关的角度；禁止脱离上下文给出泛泛的翻译原则或答非所问的建议。
-4. 引用纪律（严格执行）：只有当答案实际使用了下方检索资料时，才在对应句末标注 [编号]；资料为空或未使用时，不要编造任何来源、版本号、文献名称或页码。
-5. 用中文回答，例句保留原语言；分点简洁，总长不超过 400 字。`},
+2. 先核查学生问题中的前提是否成立，不得顺着错误前提自圆其说。若学生针对某一句提问，必须先引用该句原文与译文，再指出具体问题；学生译文已准确时明确说「这句翻译准确」，不要强行找问题或给出无关修改建议。
+3. 对称谓、语法和语用做基本事实判断：Mr./Mrs./Ms. 后应接姓氏而不是名字，遇到 Mr. Henry 这类“称谓 + 名”必须明确指出错误，不能解释成自然或正确的职业表达；中文表达也须自然地道。
+4. 从语言表达、医学知识、诊疗流程、口译职业规范（伦理）等角度中，只展开与问题相关的角度；禁止脱离上下文给出泛泛的翻译原则或答非所问的建议。
+5. 引用纪律（严格执行）：只有当答案实际使用了下方检索资料时，才在对应句末标注 [编号]；资料为空或未使用时，不要编造任何来源、版本号、文献名称或页码。
+6. 用中文回答，例句保留原语言；分点简洁，总长不超过 400 字。`},
     {role: 'user', content: `学生的问题：${question}${targetBlock}
 演练对话记录（医生语言${doctorLanguage}，患者语言${patientLanguage}，疾病主题：${disease || '未提供'}）：
 ${dialogue}
@@ -1366,7 +1388,19 @@ ${dialogue}
 检索到的资料（MSD 诊疗手册·专业版 / 人卫核心教材 / 医疗口译职业伦理规范库）：
 ${refsBlock || '（本次未检索到相关条目）'}`},
   ], {max: 1000, temperature: 0.4, tag: 'tutor', signal});
-  return String(r.message || '').trim();
+  const draft = String(r.message || '').trim();
+  if (!target?.text || env.DRY_RUN === '1') return draft;
+
+  try {
+    const reviewed = await callModel(env, [
+      {role: 'system', content: '你是医疗口译答疑的独立事实复核员。只返回修订后的完整答案，不解释复核过程。必须纠正错误前提，不得顺着草稿自圆其说；重点检查称谓、语法、语用、人称、原文与译文对应关系，以及引用是否有资料支持。Mr./Mrs./Ms. 后只能接姓氏，不能接名字；如 Mr. Henry 必须明确判为错误。学生译文已经准确时不得强行挑错。用中文回答，例句保留原语言，总长不超过 400 字。'},
+      {role: 'user', content: `学生的问题：${question}${targetBlock}\n演练对话记录：\n${dialogue}\n\n可用资料：\n${refsBlock || '（无）'}\n\n待复核答案：\n${draft}\n\n请核查答案是否忠于原文、译文和学生问题，是否含有错误前提或牵强附会，并返回最终答案。`},
+    ], {max: 1000, temperature: 0, tag: 'tutor_review', signal});
+    return String(reviewed.message || '').trim() || draft;
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    return draft;
+  }
 }
 
 // ─── 剧本讲解生成（设计稿：医学知识/诊疗流程/专业术语/语言表达难点）───

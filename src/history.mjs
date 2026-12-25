@@ -17,7 +17,7 @@ function validId(id) {
   return name;
 }
 
-export function listHistory(dir, limit = 500) {
+export function listHistory(dir, {limit = 500, ownerId = ''} = {}) {
   const root = historyDir(dir);
   let files;
   try { files = fs.readdirSync(root); } catch { return []; }
@@ -26,6 +26,7 @@ export function listHistory(dir, limit = 500) {
       const file = path.join(root, name);
       const record = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (!record?.settings || !Array.isArray(record.log)) return null;
+      if (!ownerId || record.ownerId !== ownerId) return null;
       return {
         id: name,
         saved: name,
@@ -43,8 +44,8 @@ export function listHistory(dir, limit = 500) {
   }).filter(Boolean).sort((a, b) => b.finishedAt.localeCompare(a.finishedAt)).slice(0, limit);
 }
 
-export function listHistoryPage(dir, {page = 1, pageSize = 10} = {}) {
-  const all = listHistory(dir, 500);
+export function listHistoryPage(dir, {page = 1, pageSize = 10, ownerId = ''} = {}) {
+  const all = listHistory(dir, {limit: 500, ownerId});
   const total = all.length;
   const size = Math.max(1, Math.min(100, Number(pageSize) || 10));
   const totalPages = Math.max(1, Math.ceil(total / size));
@@ -59,7 +60,7 @@ export function listHistoryPage(dir, {page = 1, pageSize = 10} = {}) {
   };
 }
 
-export async function readHistory(id, dir) {
+export async function readHistory(id, dir, ownerId = '') {
   const name = validId(id);
   const root = path.resolve(historyDir(dir));
   const file = path.resolve(root, name);
@@ -67,5 +68,6 @@ export async function readHistory(id, dir) {
   let record;
   try { record = JSON.parse(await fs.promises.readFile(file, 'utf8')); } catch { throw err('历史存档不存在或无法读取。', 404); }
   if (!record?.settings || !Array.isArray(record.log)) throw err('历史存档格式无效。', 404);
+  if (!ownerId || record.ownerId !== ownerId) throw err('历史存档不存在或无法读取。', 404);
   return record;
 }

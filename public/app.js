@@ -35,8 +35,18 @@ const state = {
   medicalRecord: null, // 演练结束后由问诊对话抽取的教学门诊病历
 };
 
+function ensureHistoryOwnerCookie() {
+  const current = document.cookie.split(';').map(v => v.trim()).find(v => v.startsWith('ami_owner='));
+  if (current && /^ami_owner=[A-Za-z0-9_-]{6,80}$/.test(current)) return;
+  const random = globalThis.crypto?.randomUUID?.()
+    || `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+  const id = `u${random.replaceAll('-', '')}`;
+  document.cookie = `ami_owner=${id}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
+}
+
 // ─── 初始化 ───
 async function init() {
+  ensureHistoryOwnerCookie();
   const cfg = await fetch('/api/config').then(r => r.json());
   state.config = cfg;
   $('#modelBadge').textContent = '模型：' + (cfg.dryRun ? '干跑' : (cfg.model || '未配置'));
@@ -2980,9 +2990,8 @@ async function openHistory(id) {
       <h3>${esc(record.patientInfo?.disease_info?.disease_type || '演练记录')} · ${esc(record.patientInfo?.name || '未知患者')}</h3>
       <div class="inputRow">
         <button id="historyReplay" class="primary" type="button">🔊 重新朗读全场（共 ${logs.length} 句）</button>
-        <a class="ghost" href="/api/history/${encodeURIComponent(id)}/export" download>重新下载 Word</a>
       </div>
-      <p class="desc">原始音频不保存，朗读为按原角色音色逐句按序重新合成。</p>
+      <p class="desc">原始音频不保存，朗读为按原角色音色逐句按序重新合成；历史记录不提供 Word 重新下载。</p>
       ${medical}
       <h4>对话原文</h4>
       ${logs.map((e, i) => `<div class="historyLine" data-line-index="${i}"><p><b>${esc(names[e.role] || e.role)}：</b>${esc(e.content)}</p><button class="ghost historySpeak" data-index="${i}" type="button">朗读</button></div>`).join('')}`;
