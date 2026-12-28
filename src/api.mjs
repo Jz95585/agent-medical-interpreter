@@ -19,7 +19,7 @@ import {listScripts, getScript, favoriteScript, drawScript} from './script-libra
 import {DOCTOR_STYLES, DOCTOR_TAGS, SP_PRESETS} from './personas.mjs';
 import {listScenarios, getScenario} from './scenarios.mjs';
 import {listPersonas, allDims, getPersona, getStore, savePersona, resetStore, isLocked, setLocked} from './rubric.mjs';
-import {buildScriptDocx} from './docx.mjs';
+import {buildScriptDocx, buildMedicalRecordDocx} from './docx.mjs';
 import {generateMedicalRecord} from './medical-record.mjs';
 import {buildDifferentialPlan} from './differential.mjs';
 import {listHistory, listHistoryPage, readHistory} from './history.mjs';
@@ -1522,12 +1522,25 @@ async function route(request, env) {
   }
 
   if (routeName.startsWith('GET /api/export/')) {
-    const exportId = url.pathname.split('/').pop();
+    const parts = url.pathname.split('/');
+    const exportId = decodeURIComponent(parts[3] || '');
+    const sub = parts[4] || '';
     const item = archive.get(exportId);
     if (!item) throw err('导出记录不存在或已过期，请重新演练后再导出。', 404);
     const {state, extra} = item;
-    const buf = buildScriptDocx(recordOf(state, extra));
+    const rec = recordOf(state, extra);
     const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+    if (sub === 'medical-record') {
+      const buf = buildMedicalRecordDocx(rec);
+      return new Response(new Uint8Array(buf), {
+        headers: {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          'Content-Disposition': `attachment; filename="AMI_medical_record_${ts}.docx"`,
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+    const buf = buildScriptDocx(rec);
     return new Response(new Uint8Array(buf), {
       headers: {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',

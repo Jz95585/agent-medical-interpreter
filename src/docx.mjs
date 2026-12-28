@@ -3,7 +3,7 @@
 // 标题 → 演练设定（含患者小传）→ 剧本正文（说话人：台词）→ 口译评估记录 → 演练报告 → 剧本讲解
 import {getScenario} from './scenarios.mjs';
 import {apaReference, apaReferenceParts, apaInText, apaMetaNote, sortReferences, dedupeReferences} from './apa.mjs';
-import {medicalRecordRows} from './medical-record.mjs';
+import {medicalRecordRows, parseMedicalRecord, fallbackMedicalRecord, formatEpiSummary} from './medical-record.mjs';
 
 // ─── CRC32 ───
 const CRC_TABLE = (() => {
@@ -433,8 +433,123 @@ function buildScriptDocx(record) {
   return zipStore(zipFiles);
 }
 
+function buildMedicalRecordDocx(record = {}) {
+  const mr = parseMedicalRecord(record.medicalRecord || fallbackMedicalRecord(record), record);
+  const pi = record.patientInfo || {};
+  const doc = record.doctor || {};
+  const visitNo = mr.visitNo || '未记录';
+  const visitTime = mr.visitTime || '未记录';
+  const department = mr.department && mr.department !== '未提及'
+    ? mr.department
+    : (doc.specialization || record.settings?.params?.department || '未提及');
+  const patientName = mr.patientName && mr.patientName !== '未提及' ? mr.patientName : (pi.name || '未提及');
+  const patientGender = mr.patientGender && mr.patientGender !== '未提及' ? mr.patientGender : (pi.gender || '未提及');
+  const patientAge = mr.patientAge && mr.patientAge !== '未提及'
+    ? mr.patientAge
+    : (pi.age != null && String(pi.age).trim() !== '' ? `${pi.age} 岁` : '未提及');
+  const allergies = mr.allergies || '未提及';
+  const contactInfo = mr.contactInfo || '未提及';
+  const doctorName = mr.doctorName || (doc.name && doc.name !== '用户（医生）' ? doc.name : '');
+
+  const mRun = (text, {bold = false, size = 21, color = '000000', underline = false, font = '宋体'} = {}) => {
+    const rPr = `<w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="${font}" w:hint="eastAsia"/>${bold ? '<w:b/>' : ''}<w:sz w:val="${size}"/><w:szCs w:val="${size}"/>${color ? `<w:color w:val="${color}"/>` : ''}${underline ? '<w:u w:val="single"/>' : ''}</w:rPr>`;
+    return `<w:r>${rPr}<w:t xml:space="preserve">${esc(text)}</w:t></w:r>`;
+  };
+  const mPara = (runs, {before = 0, after = 80, line = 320, align = '', indentLeft = 0, bottomBorder = false} = {}) => {
+    const pPrParts = [
+      `<w:spacing w:before="${before}" w:after="${after}" w:line="${line}" w:lineRule="auto"/>`,
+    ];
+    if (align) pPrParts.push(`<w:jc w:val="${align}"/>`);
+    if (indentLeft) pPrParts.push(`<w:ind w:left="${indentLeft}"/>`);
+    if (bottomBorder) pPrParts.push('<w:pBdr><w:bottom w:val="single" w:sz="18" w:space="6" w:color="000000"/></w:pBdr>');
+    const inner = Array.isArray(runs) ? runs.map(r => mRun(r.text, r)).join('') : mRun(runs);
+    return `<w:p><w:pPr>${pPrParts.join('')}</w:pPr>${inner}</w:p>`;
+  };
+  const mCell = (contentRuns, width, span = 1, after = 60) => {
+    const tcPr = `<w:tcPr><w:tcW w:w="${width}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}</w:tcPr>`;
+    return `<w:tc>${tcPr}${mPara(contentRuns, {before: 0, after, line: 280})}</w:tc>`;
+  };
+
+  const parts = [];
+  // 顶部就诊号 + 居中大标题 + 通栏黑色横线
+  parts.push(mPara([{text: `就诊号：${visitNo}`, size: 21}], {before: 0, after: 40}));
+  parts.push(mPara([{text: '门诊病历', bold: true, size: 40, font: '黑体'}], {before: 20, after: 120, align: 'center', bottomBorder: true}));
+
+  // 患者与就诊基本信息（无边框四列表，精确对齐）
+  const tblBorders = '<w:tblBorders><w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/><w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/></w:tblBorders>';
+  const tblCellMar = '<w:tblCellMar><w:top w:w="20" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:bottom w:w="20" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar>';
+  const headerTable = `<w:tbl><w:tblPr><w:tblW w:w="9412" w:type="dxa"/>${tblBorders}${tblCellMar}</w:tblPr>` +
+    '<w:tblGrid><w:gridCol w:w="2500"/><w:gridCol w:w="1600"/><w:gridCol w:w="1700"/><w:gridCol w:w="3612"/></w:tblGrid>' +
+    `<w:tr>${mCell([{text: `就诊时间：${visitTime}`, size: 21}], 4100, 2, 50)}${mCell([{text: `就诊科室：${department}`, size: 21}], 5312, 2, 50)}</w:tr>` +
+    `<w:tr>${mCell([{text: `姓名：${patientName}`, size: 21}], 2500, 1, 80)}${mCell([{text: `性别：${patientGender}`, size: 21}], 1600, 1, 80)}${mCell([{text: `年龄：${patientAge}`, size: 21}], 1700, 1, 80)}${mCell([{text: `过敏史：${allergies}`, size: 21}], 3612, 1, 80)}</w:tr>` +
+    `<w:tr>${mCell([{text: `地址/联系电话：${contactInfo}`, size: 21}], 9412, 4, 80)}</w:tr>` +
+    '</w:tbl>';
+  parts.push(headerTable);
+
+  // 就诊类型勾选栏：初诊 / 复诊 / 上转患者
+  const isInitial = mr.visitType === 'initial';
+  const isFollowup = mr.visitType === 'followup';
+  const isReferral = mr.visitType === 'referral';
+  parts.push(mPara([
+    {text: `初诊 ${isInitial ? '☑' : '☐'}    复诊 ${isFollowup ? '☑' : '☐'}        ${isReferral ? '●' : '○'} 上转患者`, size: 21},
+  ], {before: 40, after: 100}));
+
+  // 临床病历主体（严格对齐标准门诊病历字段顺序）
+  const fieldPara = (label, value) => mPara([
+    {text: `${label}：`, bold: true, size: 21},
+    {text: value || '未提及', size: 21},
+  ], {before: 20, after: 90});
+
+  parts.push(fieldPara('主诉', mr.chiefComplaint));
+  parts.push(fieldPara('现病史', mr.presentIllness));
+  parts.push(fieldPara('既往史', mr.pastHistory));
+  parts.push(fieldPara('个人史与流行病学史', formatEpiSummary(mr.epidemiology)));
+  parts.push(fieldPara('家族史', mr.familyHistory));
+  parts.push(fieldPara('体格检查', mr.physicalExam));
+  parts.push(fieldPara('辅助检查', mr.auxiliaryExam));
+  parts.push(fieldPara('初步诊断', mr.diagnosis));
+
+  // 处理意见（三级缩进：检查 / 药品 / 嘱托）
+  const plan = mr.plan || {exams: '未提及', medications: '未提及', advice: '未提及'};
+  parts.push(mPara([{text: '处理意见：', bold: true, size: 21}], {before: 40, after: 50}));
+  parts.push(mPara([{text: '检查：', bold: true, size: 21}, {text: plan.exams || '未提及', size: 21}], {before: 0, after: 60, indentLeft: 420}));
+  parts.push(mPara([{text: '药品：', bold: true, size: 21}, {text: plan.medications || '未提及', size: 21}], {before: 0, after: 60, indentLeft: 420}));
+  parts.push(mPara([{text: '嘱托：', bold: true, size: 21}, {text: plan.advice || '未提及', size: 21}], {before: 0, after: 90, indentLeft: 420}));
+
+  if (mr.additionalNotes && mr.additionalNotes !== '未提及') {
+    parts.push(fieldPara('补充说明', mr.additionalNotes));
+  }
+
+  // 右下角医师签名栏
+  const sigText = doctorName ? `　${doctorName}　　　　` : '　　　　　　　　　';
+  parts.push(mPara([
+    {text: '医师签名：', size: 21},
+    {text: sigText, size: 21, underline: true},
+  ], {before: 360, after: 120, align: 'right'}));
+
+  // 教学用途声明
+  parts.push(mPara([
+    {text: mr.disclaimer || '教学演练自动生成，不构成真实医疗记录。', size: 18, color: '808080'},
+  ], {before: 80, after: 0}));
+
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>${parts.join('')}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1247" w:bottom="1134" w:left="1247"/></w:sectPr></w:body></w:document>`;
+
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`;
+
+  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`;
+
+  return zipStore([
+    {name: '[Content_Types].xml', data: Buffer.from(contentTypes, 'utf8')},
+    {name: '_rels/.rels', data: Buffer.from(rels, 'utf8')},
+    {name: 'word/document.xml', data: Buffer.from(documentXml, 'utf8')},
+  ]);
+}
+
 function personaLabelOf(id) {
   return id === 'dual' ? '双角色护士（口译）' : '职业医疗口译员';
 }
 
-export {buildScriptDocx};
+export {buildScriptDocx, buildMedicalRecordDocx};

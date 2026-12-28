@@ -1346,6 +1346,13 @@ function renderFeedback(fb, pairs, kind = 'drill') {
   box.hidden = false;
 }
 
+function formatEpiLine(epi) {
+  const e = epi || {};
+  const box = v => (v === 'yes' ? '☑ 是 ☐ 否' : v === 'no' ? '☐ 是 ☑ 否' : '☐ 是 ☐ 否');
+  const head = `发热：${box(e.fever)}；关节痛：${box(e.jointPain)}；有皮疹：${box(e.rash)}。`;
+  return e.details && e.details !== '未提及' ? `${head}${e.details}` : head;
+}
+
 function renderMedicalRecord(record) {
   const box = $('#medicalRecordBox');
   box.replaceChildren();
@@ -1353,16 +1360,67 @@ function renderMedicalRecord(record) {
   const title = document.createElement('h4');
   title.textContent = '门诊病历（教学演练）';
   box.appendChild(title);
+  if (record.visitNo || record.visitTime || record.department || record.patientName) {
+    const meta = document.createElement('p');
+    meta.className = 'desc';
+    const vType = record.visitType === 'followup' ? '复诊' : (record.visitType === 'referral' ? '上转患者' : '初诊');
+    meta.textContent = [
+      record.visitNo ? `就诊号：${record.visitNo}` : '',
+      record.visitTime ? `就诊时间：${record.visitTime}` : '',
+      record.department && record.department !== '未提及' ? `就诊科室：${record.department}` : '',
+      record.patientName && record.patientName !== '未提及' ? `姓名：${record.patientName}` : '',
+      record.patientGender && record.patientGender !== '未提及' ? `性别：${record.patientGender}` : '',
+      record.patientAge && record.patientAge !== '未提及' ? `年龄：${record.patientAge}` : '',
+      `类型：${vType}`,
+    ].filter(Boolean).join(' · ');
+    box.appendChild(meta);
+  }
   const rows = [
-    ['主诉', record.chiefComplaint], ['现病史', record.presentIllness],
-    ['既往史', record.pastHistory], ['过敏史', record.allergies],
-    ['初步诊断', record.diagnosis], ['处理与医嘱', record.treatment], ['补充说明', record.additionalNotes],
+    ['过敏史', record.allergies],
+    ['主诉', record.chiefComplaint],
+    ['现病史', record.presentIllness],
+    ['既往史', record.pastHistory],
+    ['个人史与流行病学史', record.epidemiology ? formatEpiLine(record.epidemiology) : ''],
+    ['家族史', record.familyHistory],
+    ['体格检查', record.physicalExam],
+    ['辅助检查', record.auxiliaryExam],
+    ['初步诊断', record.diagnosis],
   ];
   for (const [label, value] of rows) {
+    if (label === '个人史与流行病学史' && !value) continue;
+    if (['家族史', '体格检查', '辅助检查'].includes(label) && value === undefined) continue;
     const p = document.createElement('p');
     const b = document.createElement('b');
     b.textContent = `${label}：`;
     p.append(b, document.createTextNode(value || '未提及'));
+    box.appendChild(p);
+  }
+  if (record.plan && typeof record.plan === 'object') {
+    const pHead = document.createElement('p');
+    const bHead = document.createElement('b');
+    bHead.textContent = '处理意见：';
+    pHead.appendChild(bHead);
+    box.appendChild(pHead);
+    for (const [subLabel, subVal] of [['检查', record.plan.exams], ['药品', record.plan.medications], ['嘱托', record.plan.advice]]) {
+      const sp = document.createElement('p');
+      sp.style.paddingLeft = '1.2em';
+      const sb = document.createElement('b');
+      sb.textContent = `${subLabel}：`;
+      sp.append(sb, document.createTextNode(subVal || '未提及'));
+      box.appendChild(sp);
+    }
+  } else {
+    const p = document.createElement('p');
+    const b = document.createElement('b');
+    b.textContent = '处理与医嘱：';
+    p.append(b, document.createTextNode(record.treatment || '未提及'));
+    box.appendChild(p);
+  }
+  if (record.additionalNotes && record.additionalNotes !== '未提及') {
+    const p = document.createElement('p');
+    const b = document.createElement('b');
+    b.textContent = '补充说明：';
+    p.append(b, document.createTextNode(record.additionalNotes));
     box.appendChild(p);
   }
   const note = document.createElement('p');
@@ -1746,6 +1804,7 @@ function showExport(exportId) {
   if (!exportId) return;
   state.lastExportId = exportId;
   $('#exportRow').innerHTML = `<a href="/api/export/${exportId}" download>⬇ 下载剧本（docx）</a>` +
+    ` <a href="/api/export/${exportId}/medical-record" download title="按标准门诊病历模板单独导出 Word">📋 导出门诊病历（docx）</a>` +
     ` <button id="favBtn" class="ghost" title="收藏到剧本库（B 类池），可分发给其他用户复用">⭐ 收藏入库</button><span id="favStatus" class="desc"></span>`;
   $('#rescoreBtn').hidden = false;
   $('#rescoreBtn').onclick = rescore;
@@ -2982,10 +3041,14 @@ async function openHistory(id) {
     const record = data.record;
     const logs = record.log.filter(e => e.content);
     const names = {doctor: record.doctor?.name || '医生', patient: record.patientInfo?.name || '患者', interpreter: record.interpreter?.name || '译员', receptionist: '前台护士'};
-    const medical = record.medicalRecord ? `<h4>门诊病历</h4>${[
+    const mr = record.medicalRecord;
+    const medical = mr ? `<h4>门诊病历</h4>${mr.epidemiology ? `<p><b>个人史与流行病学史：</b>${esc(formatEpiLine(mr.epidemiology))}</p>` : ''}${[
       ['主诉', 'chiefComplaint'], ['现病史', 'presentIllness'], ['既往史', 'pastHistory'], ['过敏史', 'allergies'],
+      ...(mr.familyHistory !== undefined ? [['家族史', 'familyHistory']] : []),
+      ...(mr.physicalExam !== undefined ? [['体格检查', 'physicalExam']] : []),
+      ...(mr.auxiliaryExam !== undefined ? [['辅助检查', 'auxiliaryExam']] : []),
       ['初步诊断', 'diagnosis'], ['处理与医嘱', 'treatment'], ['补充说明', 'additionalNotes'],
-    ].map(([label, key]) => `<p><b>${label}：</b>${esc(record.medicalRecord[key] || '未提及')}</p>`).join('')}<p class="desc">${esc(record.medicalRecord.disclaimer || '教学演练自动生成，不构成真实医疗记录。')}</p>` : '';
+    ].map(([label, key]) => `<p><b>${label}：</b>${esc(mr[key] || '未提及')}</p>`).join('')}<p class="desc">${esc(record.medicalRecord.disclaimer || '教学演练自动生成，不构成真实医疗记录。')}</p>` : '';
     detail.innerHTML = `
       <h3>${esc(record.patientInfo?.disease_info?.disease_type || '演练记录')} · ${esc(record.patientInfo?.name || '未知患者')}</h3>
       <div class="inputRow">
