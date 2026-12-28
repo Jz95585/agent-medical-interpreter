@@ -396,7 +396,6 @@ function buildScriptDocx(record) {
       error: '异常中断', user_abort: '用户主动中止', max_rounds: '达到最大轮数',
       doctor: '医生终止', patient: '患者终止', interpreter: '译员终止', manager: '管理者终止', done: '正常结束',
     };
-    const reviews = info.reviews || {};
     const rows = [
       ['演练编号', info.runId || '未记录'],
       ['结束方式', stoppedLabels[info.stopped] || info.stopped || '未记录'],
@@ -405,8 +404,6 @@ function buildScriptDocx(record) {
       ['错误类型', info.errorType || '无'],
       ['错误信息', info.error || '无'],
       ['最大轮数', info.maxRounds ?? '未记录'],
-      ['病名复核', `共 ${reviews.total || 0} 次，放行 ${reviews.allowed || 0} 次，拦截 ${reviews.blocked || 0} 次`],
-      ['最近复核原因', reviews.lastReason || '无'],
     ];
     ps.push(para([{text: '八、运行记录（教学演练）', bold: true, size: 28}], {before: 200}));
     for (const [label, value] of rows) {

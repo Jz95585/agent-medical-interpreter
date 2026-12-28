@@ -120,7 +120,7 @@ test('Word 剧本末尾包含自动生成的门诊病历', () => {
   assert.match(xml, /教学演练自动生成，不构成真实医疗记录/);
 });
 
-test('Word 剧本记录停止阶段、错误类型、停止原因与复核摘要', () => {
+test('Word 剧本记录停止阶段、错误类型和停止原因', () => {
   const buf = buildScriptDocx({
     settings: {scenario: 'consult', doctorLanguage: '中文', interpreterType: 'professional', mode: 'auto'},
     patientInfo: {name: 'Maria', disease_info: {disease_type: '肾结石'}},
@@ -129,7 +129,6 @@ test('Word 剧本记录停止阶段、错误类型、停止原因与复核摘要
     runInfo: {
       runId: 'run-error-1', stopped: 'error', stopStage: 'doctor', stopReason: '模型没有返回有效结构',
       errorType: 'HTTP_502', error: '模型没有返回有效结构', maxRounds: 30,
-      reviews: {total: 2, allowed: 0, blocked: 2, lastReason: '排查不足'},
     },
   });
   const xml = readZipEntry(buf, 'word/document.xml');
@@ -140,8 +139,6 @@ test('Word 剧本记录停止阶段、错误类型、停止原因与复核摘要
   assert.match(xml, /HTTP_502/);
   assert.match(xml, /最大轮数：/);
   assert.match(xml, /30/);
-  assert.match(xml, /共 2 次，放行 0 次，拦截 2 次/);
-  assert.match(xml, /排查不足/);
 });
 
 test('自动演练结束事件与落盘存档均包含病历', async t => {
@@ -164,7 +161,6 @@ test('自动演练结束事件与落盘存档均包含病历', async t => {
   assert.equal(saved.runInfo.maxRounds, 1);
   assert.equal(saved.runInfo.stopped, done.stopped);
   assert.ok(saved.runInfo.stopReason);
-  assert.ok(Array.isArray(saved.differentialReviews));
   fs.rmSync(path.join(root, 'output', done.saved), {force: true});
 });
 

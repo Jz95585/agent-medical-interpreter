@@ -155,7 +155,6 @@ function buildRunInfo(state, extra = {}) {
   const stopped = extra.stopped || state.stopped || (state.done ? 'done' : 'max_rounds');
   const error = String(extra.error || state.error || '');
   const maxRounds = Number(state.settings?.maxRounds) || null;
-  const reviews = state.differentialReviews || [];
   const reasons = {
     user_abort: '用户主动中止',
     max_rounds: `达到最大轮数${maxRounds ? `（${maxRounds}）` : ''}`,
@@ -172,12 +171,6 @@ function buildRunInfo(state, extra = {}) {
     errorType: extra.errorType || state.errorType || (error ? 'Error' : ''),
     error,
     maxRounds,
-    reviews: {
-      total: reviews.length,
-      allowed: reviews.filter(r => r.allowed).length,
-      blocked: reviews.filter(r => !r.allowed).length,
-      lastReason: [...reviews].reverse().find(r => r.reason)?.reason || '',
-    },
   };
 }
 
@@ -276,7 +269,6 @@ function recordOf(state, extra = {}) {
     consumerPlain: state.consumerPlain || '',
     teaching: state.teaching || null,
     medicalRecord: state.medicalRecord || null,
-    differentialReviews: state.differentialReviews || [],
     sqlQueries: state.sqlQueries,
     boundaryFlags: state.boundaryFlags || [],
     turnState: state.tracker ? state.tracker.summary() : null, // 话轮源语/目标语状态追踪与质检台账

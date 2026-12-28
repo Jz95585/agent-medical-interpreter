@@ -59,71 +59,18 @@ export async function buildDifferentialPlan(env, disease, refs, signal) {
   }
 }
 
-export function safeDifferentialFollowUp(state, doctorLanguage = '中文') {
-  const answered = (state?.log || []).filter(e => e.role === 'patient' && e.stage !== 'intake' && e.content).length;
-  const index = answered % FALLBACK_ITEMS.length;
-  if (/英|english/i.test(doctorLanguage)) {
-    return [
-      'When did the main discomfort start, and how has it changed since then?',
-      'Where exactly is the discomfort, what does it feel like, and how severe is it?',
-      'Does anything make the discomfort better or worse?',
-      'Have you noticed any other symptoms, or are there any usual symptoms that you definitely do not have?',
-      'Have you had similar problems or related illnesses before, and do you take any regular medicines or have any allergies?',
-      'Has the discomfort suddenly become much worse, or have you had confusion, breathing difficulty, or continuous bleeding?',
-    ][index];
-  }
-  return FALLBACK_ITEMS[index].question;
-}
-
 export function differentialPromptBlock(plan, role) {
   if (!plan?.disease || !plan.items?.length) return '';
   if (role === 'patient') {
-    return `后台疾病事实（仅用于保持回答一致）：本次演练的确诊疾病为「${plan.disease}」。你作为患者不知道这个医学诊断，不得主动说出疾病名称，也不要替自己下诊断；应围绕既定症状和病史，真实、前后一致地回答医生的排查问题，不知道的检查结果就回答不知道。`;
+    return `后台疾病事实（仅用于保持回答一致）：本次演练的确诊疾病为「${plan.disease}」。你作为患者不知道这个医学诊断，可以根据人设表达担忧或猜测，但不得把后台疾病事实当作患者已获确诊；应围绕既定症状和病史，真实、前后一致地回答医生的排查问题，不知道的检查结果就回答不知道。`;
   }
   return `本次演练后台确诊疾病为「${plan.disease}」。该状态对你可见，对患者仅用于维持症状一致，对口译员完全屏蔽。
 鉴别诊断排查清单：
 ${plan.items.map((item, i) => `${i + 1}. [${item.kind === 'exclude' ? '排除/鉴别' : '支持'}] ${item.goal}；可这样问：${item.question}`).join('\n')}
-执行规则：你必须先根据患者已经提供的信息，从清单中选择最有价值的下一项提问，可根据患者每次回答动态调整提问顺序，不必机械照抄示例；在关键支持项与排除项得到充分回答前，不得直接说出病名，不得跳过问诊直接给最终诊断。完成必要排查后，再用患者能理解的话给出最终诊断与依据。`;
-}
-
-function escapeRegExp(value) {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-export function diagnosisNameMentioned(content, plan) {
-  const names = [plan?.disease, ...(plan?.aliases || [])].filter(name => String(name || '').trim().length >= 2);
-  return names.some(name => new RegExp(escapeRegExp(name), 'i').test(String(content || '')));
+执行规则：你必须先根据患者已经提供的信息，从清单中选择最有价值的下一项提问，可根据患者每次回答动态调整提问顺序，不必机械照抄示例；可根据已获得的信息适时提出初步诊断或鉴别可能，但最终诊断必须与对话证据一致，不得跳过必要诊疗流程直接结束。完成必要排查后，再用患者能理解的话给出最终诊断与依据。`;
 }
 
 export function differentialAuditText(plan) {
   if (!plan?.items?.length) return '';
   return `本场采用鉴别诊断演练。除判断是否已给出诊断与治疗外，还必须检查医生是否在最终诊断前完成了以下关键排查：${plan.items.map(i => i.goal).join('；')}。若医生跳过关键排查直接报出病名，sufficient 必须为 false，并在 reason 中指出尚未排查的项目。`;
-}
-
-// 真实模型路径复核所有医患草稿，避免同义病名绕过字面匹配；干跑仅使用确定性匹配
-export async function reviewDiagnosisReveal(env, state, content, signal, role = 'doctor') {
-  const plan = state.differentialPlan;
-  const draft = String(content || '').trim();
-  if (!draft) return {allowed: true};
-  const mentioned = diagnosisNameMentioned(draft, plan);
-  if (env.DRY_RUN === '1') {
-    if (role === 'patient') return {allowed: !mentioned, reason: mentioned ? '患者不得主动说出疾病名称' : ''};
-    if (!mentioned) return {allowed: true};
-    return {allowed: state.log.filter(e => e.role === 'patient' && e.stage !== 'intake' && e.content).length >= plan.items.length};
-  }
-  const patient = role === 'patient';
-  const instruction = patient
-    ? '患者不知道后台确诊结果。只要草稿主动说出、暗示或询问自己是否患有某个具体疾病，allowed 均为 false；仅描述症状、病史、感受或一般疑问时 allowed 为 true。'
-    : '普通问诊、情绪回应和不涉及具体疾病名称的说明应允许。只要草稿包含任何具体病名或同义说法，包括询问该病既往史、家族史或风险因素，都视为透露确诊线索；只有关键支持项与排除项均已获得患者回答时才允许，否则 allowed 为 false。';
-  try {
-    const r = await callModel(env, [
-      {role: 'system', content: '你是鉴别诊断教学过程审核员，只输出 JSON。'},
-      {role: 'user', content: `${differentialAuditText(plan)}\n已完成对话：${JSON.stringify(state.log.filter(e => e.stage !== 'intake'))}\n${patient ? '患者' : '医生'}当前草稿：${draft}\n\n${instruction}\n输出 {"allowed":布尔值,"reason":"不允许时缺少的排查或原因"}`},
-    ], {json: true, max: 200, temperature: 0, tag: 'differential_reveal', signal});
-    const value = typeof r.message === 'string' ? parseJSON(r.message) : r.message;
-    return {allowed: !!value.allowed, reason: String(value.reason || '')};
-  } catch (e) {
-    if (signal?.aborted) throw e;
-    return {allowed: false, reason: '诊断复核暂不可用，请继续完成排查后再给出诊断'};
-  }
 }

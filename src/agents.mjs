@@ -11,7 +11,7 @@ import {doctorStylePrompt, patientPersonalityPrompt, religionProfilePrompt, diet
 import {normalizeLang, isSameLang, langMismatch, bigramOverlap, checkTranslationL1, verifyTranslationQA} from './turn-state.mjs';
 import {ethicsSystemBlock} from './ethics.mjs';
 import {queryOnlineMedicalKB} from './online-kb.mjs';
-import {buildDifferentialPlan, differentialPromptBlock, differentialAuditText, reviewDiagnosisReveal, safeDifferentialFollowUp} from './differential.mjs';
+import {buildDifferentialPlan, differentialPromptBlock, differentialAuditText} from './differential.mjs';
 
 // ─── 终止判断（修复版：正文 + 结尾 TERMINATE 均识别）───
 function isTerminate(text) {
@@ -318,23 +318,6 @@ function doctorView(state) {
     .map(e => ({role: e.role, content: e.content}));
 }
 
-function recordDifferentialReview(state, role, attempt, result) {
-  const list = state.differentialReviews || (state.differentialReviews = []);
-  const rawReason = String(result?.reason || '');
-  const reason = result?.allowed
-    ? ''
-    : /暂不可用|服务异常|超时/.test(rawReason)
-      ? '诊断复核服务暂不可用'
-      : role === 'patient' ? '患者草稿涉及主动诊断' : '关键排查尚未完成或复核未通过';
-  list.push({
-    role,
-    attempt,
-    allowed: !!result?.allowed,
-    reason,
-    at: new Date().toISOString(),
-  });
-}
-
 async function doctorTurn(env, state, signal) {
   const scenario = getScenario(state.settings.scenario);
   const view = doctorView(state);
@@ -439,27 +422,6 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
     if (fixed.length < content.length) content = fixed;
   }
 
-  // 鉴别诊断防剧透：包括带 TERMINATE 的草稿；改写后仍须复核，异常时不得放行病名
-  if (state.differentialPlan) {
-    const reveal = await reviewDiagnosisReveal(env, state, content, signal);
-    recordDifferentialReview(state, 'doctor', 1, reveal);
-    if (!reveal.allowed) {
-      terminated = false;
-      try {
-        const retry = await callWithLangCheck(env, doctorSystemPrompt(state),
-          `${prompt}\n\n你上一条草稿提前透露了确诊病名，但鉴别诊断尚未完成（${reveal.reason || '仍有关键排查项未完成'}）。请不要说出或暗示该病名，只选择当前最有价值的一项继续自然问诊。`,
-          dl, {max: 500, temperature: 0.3, tag: 'doctor_differential_retry', signal}, signal);
-        const corrected = stripTerminate(retry);
-        const retryReview = await reviewDiagnosisReveal(env, state, corrected, signal);
-        recordDifferentialReview(state, 'doctor', 2, retryReview);
-        content = retryReview.allowed ? corrected : safeDifferentialFollowUp(state, dl);
-      } catch (e) {
-        if (signal?.aborted) throw e;
-        content = safeDifferentialFollowUp(state, dl);
-      }
-    }
-  }
-
   // 检查/操作/用药建议强制校验（20261125 反馈：MRI 建议戴普通耳机听音乐属臆造操作细节）
   // 双维度：检索依据核查 + 医疗安全红线（内部按需跳过：无依据可查且无安全敏感词时放行）
   if (!terminated && needsOperationalCheck(content)) {
@@ -472,14 +434,7 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
       pregnancyConfirmed,
     };
     const check = await verifyOperationalAdvice(env, content, scenario.msdSearch ? (state.msdRefs || []) : [], signal, patientContext);
-    if (!check.ok && check.corrected) {
-      content = check.corrected.trim();
-      if (state.differentialPlan) {
-        const correctedReview = await reviewDiagnosisReveal(env, state, content, signal);
-        recordDifferentialReview(state, 'doctor', 'operation', correctedReview);
-        if (!correctedReview.allowed) content = safeDifferentialFollowUp(state, dl);
-      }
-    }
+    if (!check.ok && check.corrected) content = check.corrected.trim();
   }
   state.log.push({role: 'doctor', content});
   return {role: 'doctor', content, terminated};
@@ -612,19 +567,6 @@ function patientSystemPrompt(state, belief = '', diet = '', taboo = '') {
   );
 }
 
-function safePatientReply(language) {
-  const replies = {
-    英文: 'I just feel unwell. I do not know what is causing it, and I would like the doctor’s advice.',
-    日文: '具合が悪いだけで、原因となる病名は分かりません。医師の判断を聞きたいです。',
-    法文: 'Je me sens simplement malade. Je ne connais pas la cause et je souhaite l’avis du médecin.',
-    法语: 'Je me sens simplement malade. Je ne connais pas la cause et je souhaite l’avis du médecin.',
-    西班牙文: 'Solo me siento mal. No sé qué lo está causando y me gustaría saber la opinión del médico.',
-    西班牙语: 'Solo me siento mal. No sé qué lo está causando y me gustaría saber la opinión del médico.',
-    韩文: '몸이 아플 뿐이며 어떤 병인지는 모르겠습니다. 의사의 판단을 듣고 싶습니다.',
-  };
-  return replies[normalizeLang(language)] || '我只是觉得不舒服，具体是什么病我也不清楚，想请医生帮我判断。';
-}
-
 async function patientTurn(env, state, signal) {
   const info = state.patientInfo;
   const view = patientView(state);
@@ -668,25 +610,6 @@ ${state.terminationBlocked ? `注意：对话还不能结束，医生尚未完�
     return stripTerminate(retry);
   }, signal);
 
-  if (state.differentialPlan) {
-    const reveal = await reviewDiagnosisReveal(env, state, content, signal, 'patient');
-    recordDifferentialReview(state, 'patient', 1, reveal);
-    if (!reveal.allowed) {
-      terminated = false;
-      try {
-        const retry = await callWithLangCheck(env, system,
-          `${prompt}\n\n你上一条草稿主动说出或暗示了疾病诊断。患者不知道后台确诊结果，请只描述自己的症状、病史、感受或疑问，不要说出任何疾病名称，也不要自行诊断。`,
-          info.language, {max: 500, temperature: 0.3, tag: 'patient_differential_retry', signal}, signal);
-        const corrected = stripTerminate(retry);
-        const retryReview = await reviewDiagnosisReveal(env, state, corrected, signal, 'patient');
-        recordDifferentialReview(state, 'patient', 2, retryReview);
-        content = retryReview.allowed ? corrected : safePatientReply(info.language);
-      } catch (e) {
-        if (signal?.aborted) throw e;
-        content = safePatientReply(info.language);
-      }
-    }
-  }
   state.log.push({role: 'patient', content});
   return {role: 'patient', content, terminated};
 }
