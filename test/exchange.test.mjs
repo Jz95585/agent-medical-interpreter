@@ -37,4 +37,6 @@ test('演练结束后导出的 docx 使用会话中的译员名', async t => {
   assert.ok(buf.includes(Buffer.from('Claire', 'utf8')), '导出的剧本应包含会话中的职业译员称谓（默认 Claire）');
   assert.ok(!buf.includes(Buffer.from('王译员', 'utf8')), '不应再出现“王译员”等机械化称谓');
   assert.ok(!buf.includes(Buffer.from('口译员：口译员', 'utf8')), '不应回落成默认占位名');
+  assert.ok(buf.includes(Buffer.from('八、运行记录（教学演练）', 'utf8')));
+  assert.ok(buf.includes(Buffer.from('达到最大轮数', 'utf8')));
 });

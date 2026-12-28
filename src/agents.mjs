@@ -318,6 +318,23 @@ function doctorView(state) {
     .map(e => ({role: e.role, content: e.content}));
 }
 
+function recordDifferentialReview(state, role, attempt, result) {
+  const list = state.differentialReviews || (state.differentialReviews = []);
+  const rawReason = String(result?.reason || '');
+  const reason = result?.allowed
+    ? ''
+    : /暂不可用|服务异常|超时/.test(rawReason)
+      ? '诊断复核服务暂不可用'
+      : role === 'patient' ? '患者草稿涉及主动诊断' : '关键排查尚未完成或复核未通过';
+  list.push({
+    role,
+    attempt,
+    allowed: !!result?.allowed,
+    reason,
+    at: new Date().toISOString(),
+  });
+}
+
 async function doctorTurn(env, state, signal) {
   const scenario = getScenario(state.settings.scenario);
   const view = doctorView(state);
@@ -425,6 +442,7 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
   // 鉴别诊断防剧透：包括带 TERMINATE 的草稿；改写后仍须复核，异常时不得放行病名
   if (state.differentialPlan) {
     const reveal = await reviewDiagnosisReveal(env, state, content, signal);
+    recordDifferentialReview(state, 'doctor', 1, reveal);
     if (!reveal.allowed) {
       terminated = false;
       try {
@@ -433,6 +451,7 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
           dl, {max: 500, temperature: 0.3, tag: 'doctor_differential_retry', signal}, signal);
         const corrected = stripTerminate(retry);
         const retryReview = await reviewDiagnosisReveal(env, state, corrected, signal);
+        recordDifferentialReview(state, 'doctor', 2, retryReview);
         content = retryReview.allowed ? corrected : safeDifferentialFollowUp(state, dl);
       } catch (e) {
         if (signal?.aborted) throw e;
@@ -457,6 +476,7 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
       content = check.corrected.trim();
       if (state.differentialPlan) {
         const correctedReview = await reviewDiagnosisReveal(env, state, content, signal);
+        recordDifferentialReview(state, 'doctor', 'operation', correctedReview);
         if (!correctedReview.allowed) content = safeDifferentialFollowUp(state, dl);
       }
     }
@@ -650,6 +670,7 @@ ${state.terminationBlocked ? `注意：对话还不能结束，医生尚未完�
 
   if (state.differentialPlan) {
     const reveal = await reviewDiagnosisReveal(env, state, content, signal, 'patient');
+    recordDifferentialReview(state, 'patient', 1, reveal);
     if (!reveal.allowed) {
       terminated = false;
       try {
@@ -658,6 +679,7 @@ ${state.terminationBlocked ? `注意：对话还不能结束，医生尚未完�
           info.language, {max: 500, temperature: 0.3, tag: 'patient_differential_retry', signal}, signal);
         const corrected = stripTerminate(retry);
         const retryReview = await reviewDiagnosisReveal(env, state, corrected, signal, 'patient');
+        recordDifferentialReview(state, 'patient', 2, retryReview);
         content = retryReview.allowed ? corrected : safePatientReply(info.language);
       } catch (e) {
         if (signal?.aborted) throw e;

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {startServer, post} from './helpers.mjs';
+import {startServer, post, root} from './helpers.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
 
 const params = {disease: '肾结石', country: '美国', language: '英文', gender: '女', age: 42};
 
@@ -26,4 +28,11 @@ test('模式2 结束返回逐句表达反馈', async t => {
   // 报告必须按 medstaff 量规汇总；修复前会回落到 professional 维度并全部记 0
   assert.equal(turn.report.overall, 77);
   assert.equal(turn.report.utterances, 1);
+
+  const saved = JSON.parse(fs.readFileSync(path.join(root, 'output', turn.saved), 'utf8'));
+  assert.equal(saved.runInfo.stopped, 'max_rounds');
+  assert.equal(saved.runInfo.stopStage, 'max_rounds');
+  assert.equal(saved.runInfo.maxRounds, 1);
+  assert.equal(saved.runInfo.runId, start.sessionId);
+  fs.rmSync(path.join(root, 'output', turn.saved), {force: true});
 });

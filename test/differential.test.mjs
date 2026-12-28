@@ -165,7 +165,7 @@ test('操作建议改写后的医生内容也必须重新进行病名复核', as
         content = JSON.stringify({ok: false, corrected: '考虑肾结石，建议做B超检查。', unsupported: [], violations: []});
       } else if (system.includes('鉴别诊断教学过程审核员')) {
         reviews++;
-        content = JSON.stringify({allowed: reviews === 1});
+        content = JSON.stringify({allowed: reviews === 1, reason: reviews === 1 ? '' : '复核草稿原文：考虑肾结石，建议做B超检查。'});
       } else if (system.includes('鉴别诊断排查清单')) {
         content = '建议做B超检查。';
       }
@@ -183,6 +183,12 @@ test('操作建议改写后的医生内容也必须重新进行病名复核', as
   assert.match(result.content, /主要不舒服|疼痛持续多久|疼痛.*多久/);
   assert.doesNotMatch(result.content, /肾结石/);
   assert.equal(state.log.length, 1, '复核失败后以安全追问继续演练，不再直接报错');
+  assert.equal(state.differentialReviews.length, 2);
+  assert.equal(state.differentialReviews.at(-1).allowed, false);
+  assert.equal(state.differentialReviews.at(-1).attempt, 'operation');
+  assert.ok(!JSON.stringify(state.differentialReviews).includes('肾结石'), '复核日志不得回显疾病草稿');
+  assert.ok(!JSON.stringify(state.differentialReviews).includes('B超检查'), '复核日志不得回显操作草稿');
+  assert.equal(state.differentialReviews.at(-1).reason, '关键排查尚未完成或复核未通过');
 });
 
 test('患者连续自诊复核失败时返回安全回答并继续演练', async t => {

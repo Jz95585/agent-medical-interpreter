@@ -390,6 +390,30 @@ function buildScriptDocx(record) {
     ps.push(para([{text: record.medicalRecord.disclaimer || '教学演练自动生成，不构成真实医疗记录。', size: 18, color: '808080'}], {before: 60}));
   }
 
+  if (record.runInfo) {
+    const info = record.runInfo;
+    const stoppedLabels = {
+      error: '异常中断', user_abort: '用户主动中止', max_rounds: '达到最大轮数',
+      doctor: '医生终止', patient: '患者终止', interpreter: '译员终止', manager: '管理者终止', done: '正常结束',
+    };
+    const reviews = info.reviews || {};
+    const rows = [
+      ['演练编号', info.runId || '未记录'],
+      ['结束方式', stoppedLabels[info.stopped] || info.stopped || '未记录'],
+      ['停止阶段', info.stopStage || '未记录'],
+      ['停止原因', info.stopReason || '未记录'],
+      ['错误类型', info.errorType || '无'],
+      ['错误信息', info.error || '无'],
+      ['最大轮数', info.maxRounds ?? '未记录'],
+      ['病名复核', `共 ${reviews.total || 0} 次，放行 ${reviews.allowed || 0} 次，拦截 ${reviews.blocked || 0} 次`],
+      ['最近复核原因', reviews.lastReason || '无'],
+    ];
+    ps.push(para([{text: '八、运行记录（教学演练）', bold: true, size: 28}], {before: 200}));
+    for (const [label, value] of rows) {
+      ps.push(para([{text: `${label}：`, bold: true, size: 21}, {text: String(value), size: 21}], {after: 40}));
+    }
+  }
+
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>${ps.join('')}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>`;
 

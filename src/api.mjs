@@ -144,6 +144,43 @@ function triggerVisualAids(state, text, max = 1) {
   return combined;
 }
 
+function errorTypeOf(error) {
+  if (!error) return '';
+  if (error.code) return String(error.code);
+  if (error.status) return `HTTP_${error.status}`;
+  return String(error.name || 'Error');
+}
+
+function buildRunInfo(state, extra = {}) {
+  const stopped = extra.stopped || state.stopped || (state.done ? 'done' : 'max_rounds');
+  const error = String(extra.error || state.error || '');
+  const maxRounds = Number(state.settings?.maxRounds) || null;
+  const reviews = state.differentialReviews || [];
+  const reasons = {
+    user_abort: '用户主动中止',
+    max_rounds: `达到最大轮数${maxRounds ? `（${maxRounds}）` : ''}`,
+    doctor: '医生终止',
+    patient: '患者终止',
+    interpreter: '译员终止',
+    manager: '管理者终止',
+  };
+  return {
+    runId: String(state.runId || state.settings?.runId || ''),
+    stopped,
+    stopStage: extra.stopStage || state.currentStage || (stopped === 'max_rounds' ? 'max_rounds' : 'done'),
+    stopReason: error || reasons[stopped] || '演练结束',
+    errorType: extra.errorType || state.errorType || (error ? 'Error' : ''),
+    error,
+    maxRounds,
+    reviews: {
+      total: reviews.length,
+      allowed: reviews.filter(r => r.allowed).length,
+      blocked: reviews.filter(r => !r.allowed).length,
+      lastReason: [...reviews].reverse().find(r => r.reason)?.reason || '',
+    },
+  };
+}
+
 async function persist(kind, state, extra = {}) {
   const fs = await import('node:fs');
   const path = await import('node:path');
@@ -152,12 +189,15 @@ async function persist(kind, state, extra = {}) {
   fs.mkdirSync(dir, {recursive: true});
   const ts = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
   const base = `${state.settings.scenario}_${state.settings.interpreterType}_${kind}_${ts}`;
-  const content = JSON.stringify(recordOf(state, {...extra, ownerId: state.ownerId || ''}), null, 2);
+  const runInfo = buildRunInfo(state, extra);
+  const content = JSON.stringify(recordOf(state, {...extra, runInfo, ownerId: state.ownerId || ''}), null, 2);
   for (let suffix = 0; ; suffix++) {
     const file = path.join(dir, `${base}${suffix ? `_${suffix}` : ''}.json`);
     try {
       fs.writeFileSync(file, content, {encoding: 'utf8', flag: 'wx'});
-      return path.basename(file);
+      const saved = path.basename(file);
+      console.error('[run] ' + JSON.stringify({event: 'run_finish', saved, ...runInfo}));
+      return saved;
     } catch (e) {
       if (e.code !== 'EEXIST') throw e;
     }
@@ -236,11 +276,13 @@ function recordOf(state, extra = {}) {
     consumerPlain: state.consumerPlain || '',
     teaching: state.teaching || null,
     medicalRecord: state.medicalRecord || null,
+    differentialReviews: state.differentialReviews || [],
     sqlQueries: state.sqlQueries,
     boundaryFlags: state.boundaryFlags || [],
     turnState: state.tracker ? state.tracker.summary() : null, // 话轮源语/目标语状态追踪与质检台账
     rounds: state.round,
     intake: state.intake || null, // 诊前接入记录：路径 + 患者是否熟悉口译
+    runInfo: extra.runInfo || buildRunInfo(state, extra),
     ...extra,
   };
 }
@@ -449,6 +491,7 @@ async function runIntakeBranch(env, state, signal, send) {
 async function runAuto(env, body, send, signal, runId, stopCtrl) {
   const settings = {
     mode: 'auto',
+    runId,
     ownerId: String(body.ownerId || ''),
     scenario: body.scenario || 'consult',
     interpreterType: listPersonas().some(p => p.id === body.interpreterType) ? body.interpreterType : 'professional',
@@ -458,7 +501,7 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
     customPrompts: sanitizeCustomPrompts(body.customPrompts),
   };
   const state = makeState(settings);
-  // 闭环自学习：把历史低分教训注入本场译员提示词（LESSONS_LEARN=0 关闭）
+  state.currentStage = 'patient_info';
   state.lessonsBlock = lessonsPromptBlock(env);
   // 协作式中止：用户点"中止演练"触发 stopCtrl.abort()，当前步骤收尾后照常产出报告与存档
   const runSignal = stopCtrl ? AbortSignal.any([signal, stopCtrl.signal]) : signal;
@@ -490,6 +533,7 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
       // 诊前接入（round 0，所有场景共用）：译员迎候/转达引荐 + 核对身份 + 口译经验分支，
       // 评分沿用现有量规（openOriginal/principles 原话均为完整任务描述，含引荐词与核身要求）
       send({type: 'status', label: '诊前接入：译员与患者对接…'});
+      state.currentStage = 'intake';
       const intakePath = ['reception', 'direct'].includes(settings.params.intakePath)
         ? settings.params.intakePath
         : (Math.random() < 0.5 ? 'reception' : 'direct');
@@ -512,6 +556,7 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
 
     // 终止门槛：任何一方想结束，都先确认诊断与方案已完成，否则继续对话
     const canEnd = async (who) => {
+      state.currentStage = 'diagnosis_check';
       const check = await diagnosisReady(env, state, runSignal);
       if (check.sufficient) { state.terminationBlocked = ''; return true; }
       state.terminationBlocked = check.reason || '诊断或治疗方案尚未完成';
@@ -520,6 +565,7 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
     };
 
     while (state.round < settings.maxRounds) {
+      state.currentStage = 'manager';
       const terminate = await managerCheck(env, state, runSignal);
       if (terminate) {
         if (await canEnd('管理者')) { stopped = 'manager'; break; }
@@ -529,6 +575,7 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
       send({type: 'round', round: state.round});
 
       // 医生 → [跨语种时：口译（医→患）→ 评分]（同语种时屏蔽口译员，直接对话）
+      state.currentStage = 'doctor';
       const doctor = await doctorTurn(env, state, runSignal);
       const docRec = tracker.recordTurn({role: 'doctor', round: state.round, text: doctor.content});
       send({type: 'message', round: state.round, speaker: 'doctor', lang: settings.doctorLanguage, text: doctor.content});
@@ -536,10 +583,12 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
       if (docImgs.length) send({type: 'visual_aid', round: state.round, speaker: 'doctor', images: docImgs});
 
       if (doctor.content && !noInterpreter) {
+        state.currentStage = 'interpreter_to_patient';
         const contract1 = {...tracker.expectTurn({role: 'interpreter', dir: 'to_patient', round: state.round, sourceTurnId: docRec.id}), sourceText: doctor.content};
         const interp1 = await interpreterTurn(env, state, runSignal, 1, contract1);
         tracker.recordTurn({role: 'interpreter', dir: 'to_patient', round: state.round, text: interp1.content, sourceTurnId: docRec.id, qa: interp1.qa});
         send({type: 'message', round: state.round, speaker: 'interpreter', dir: 'to_patient', lang: state.patientInfo.language, text: interp1.content});
+        state.currentStage = 'judge_to_patient';
         const score1 = await judgeTurn(env, state, doctor.content, interp1.content, runSignal,
           {sourceLang: contract1.sourceLang, targetLang: contract1.targetLang});
         send({type: 'score', round: state.round, for: 'to_patient', score: score1});
@@ -547,6 +596,7 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
       if (doctor.terminated && await canEnd('医生')) { stopped = 'doctor'; break; }
 
       // 患者 → [跨语种时：口译（患→医）→ 评分]
+      state.currentStage = 'patient';
       const patient = await patientTurn(env, state, runSignal);
       const patRec = tracker.recordTurn({role: 'patient', round: state.round, text: patient.content});
       send({type: 'message', round: state.round, speaker: 'patient', lang: state.patientInfo.language, text: patient.content});
@@ -555,11 +605,13 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
 
       let interp2Terminated = false;
       if (patient.content && !noInterpreter) {
+        state.currentStage = 'interpreter_to_doctor';
         const contract2 = {...tracker.expectTurn({role: 'interpreter', dir: 'to_doctor', round: state.round, sourceTurnId: patRec.id}), sourceText: patient.content};
         const interp2 = await interpreterTurn(env, state, runSignal, 2, contract2);
         tracker.recordTurn({role: 'interpreter', dir: 'to_doctor', round: state.round, text: interp2.content, sourceTurnId: patRec.id, qa: interp2.qa});
         interp2Terminated = isTerminate(interp2.content);
         send({type: 'message', round: state.round, speaker: 'interpreter', dir: 'to_doctor', lang: settings.doctorLanguage, text: interp2.content});
+        state.currentStage = 'judge_to_doctor';
         const score2 = await judgeTurn(env, state, patient.content, interp2.content, runSignal,
           {sourceLang: contract2.sourceLang, targetLang: contract2.targetLang});
         send({type: 'score', round: state.round, for: 'to_doctor', score: score2});
@@ -580,10 +632,15 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
       throw e; // 连接断开（用户关页面），无接收方，直接终止
     } else {
       failure = e; // 中途失败：保留已完成部分，照常出报告与存档
+      state.error = e.message || '执行失败';
+      state.errorType = errorTypeOf(e);
+      console.error('[run] ' + JSON.stringify({event: 'run_error', runId, stage: state.currentStage, errorType: state.errorType, error: e.message || '执行失败'}));
       stopped = 'error';
     }
   }
 
+  state.stopped = stopped || 'max_rounds';
+  if (!stopped) state.currentStage = 'max_rounds';
   const report = scoreReport(state);
   if (!failure && state.patientInfo) state.teaching = await genTeaching(env, state, signal);
   state.medicalRecord = await generateMedicalRecord(env, state, signal);
@@ -593,7 +650,7 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
   const exportId = archiveRecord('auto', state, {stopped, report});
   autoRuns.delete(runId);
   if (failure) send({type: 'error', error: failure.message || '执行失败'});
-  send({type: 'done', stopped: stopped || 'max_rounds', rounds: state.round, report, medicalRecord: state.medicalRecord, saved: file, exportId, error: failure ? failure.message : undefined});
+  send({type: 'done', stopped: stopped || 'max_rounds', rounds: state.round, report, medicalRecord: state.medicalRecord, saved: file, exportId, error: failure ? failure.message : undefined, runInfo: buildRunInfo(state, {stopped: state.stopped, error: failure ? failure.message : undefined})});
 }
 
 // ─── 模式3：用户扮演译员 ───
@@ -638,6 +695,7 @@ async function drillStart(env, body) {
   }
 
   const id = newSessionId();
+  state.runId = id;
   sessions.set(id, {
     state, phase: 'intake_open', intakePath, openOriginal,
     pending: {original: openOriginal, target: 'to_patient', round: 0}, half: 0, touched: Date.now(),
@@ -666,6 +724,7 @@ async function drillStart(env, body) {
 }
 
 async function drillCanEnd(env, state) {
+  state.currentStage = 'diagnosis_check';
   const check = await diagnosisReady(env, state, undefined);
   if (check.sufficient) {
     state.terminationBlocked = '';
@@ -729,6 +788,7 @@ async function drillStep(env, body) {
       const doctor = await doctorTurn(env, state, undefined);
       if (doctor.terminated && await drillCanEnd(env, state)) {
         state.done = true;
+        state.stopped = 'doctor';
         result.finished = {reason: 'doctor_terminate', text: doctor.content};
       } else {
         next = {speaker: 'doctor', lang: state.settings.doctorLanguage, text: doctor.content, round: 1};
@@ -755,6 +815,7 @@ async function drillStep(env, body) {
       const patient = await patientTurn(env, state, undefined);
       if (patient.terminated && await drillCanEnd(env, state)) {
         state.done = true;
+        state.stopped = 'patient';
         result.finished = {reason: 'patient_terminate', text: patient.content};
       } else {
         next = {speaker: 'patient', lang: state.patientInfo.language, text: patient.content, round: pending.round};
@@ -765,6 +826,7 @@ async function drillStep(env, body) {
       const doctor = await doctorTurn(env, state, undefined);
       if (doctor.terminated && await drillCanEnd(env, state)) {
         state.done = true;
+        state.stopped = 'doctor';
         result.finished = {reason: 'doctor_terminate', text: doctor.content};
       } else {
         next = {speaker: 'doctor', lang: state.settings.doctorLanguage, text: doctor.content, round: pending.round + 1};
@@ -775,6 +837,7 @@ async function drillStep(env, body) {
     // 3) 最大轮数兜底（与模式1同源的保护）
     if (!state.done && sess.half >= state.settings.maxRounds * 2) {
       state.done = true;
+      state.stopped = 'max_rounds';
       result.finished = {reason: 'max_rounds', text: ''};
     }
 
@@ -802,6 +865,7 @@ async function drillStep(env, body) {
 
 // 模式3 收尾共用：部分对话也产出完整报告、个性化反馈与存档（自然结束与用户中止共用）
 async function finalizeDrill(env, state, sess, extra = {}) {
+  state.currentStage = extra.stopped || state.stopped || 'done';
   state.pairs = buildPairs(state);
   state.round = Math.ceil(sess.half / 2);
   state.teaching = await genTeaching(env, state, undefined);
@@ -821,6 +885,8 @@ async function drillFinish(env, body) {
   const {state} = sess;
   if (state.done) throw err('演练已结束。');
   state.done = true;
+  state.stopped = 'user_abort';
+  state.currentStage = 'user_abort';
   const fin = await finalizeDrill(env, state, sess, {stopped: 'user_abort'});
   sessions.delete(body.sessionId);
   return json({ok: true, stopped: 'user_abort', rounds: state.round, ...fin});
@@ -885,6 +951,7 @@ async function m2Start(env, body) {
   const sc = getScenario(settings.scenario);
 
   const id = newSessionId();
+  state.runId = id;
   sessions.set(id, {state, half: 0, touched: Date.now()});
   console.error('[m2] session created:', id, 'total:', sessions.size);
   return json({
@@ -908,19 +975,23 @@ async function m2Turn(env, body) {
   if (state.done) throw err('演练已结束。');
 
   sess.half += 1;
+  state.currentStage = 'judge_medstaff';
   state.log.push({role: 'doctor', content: utterance});
   const score = await judgeMedStaff(env, state, utterance, undefined);
   const result = {score, half: sess.half};
 
+  state.currentStage = 'patient';
   const patient = await patientTurn(env, state, undefined);
   let patientCanEnd = patient.terminated;
   if (patientCanEnd) {
+    state.currentStage = 'diagnosis_check';
     const check = await diagnosisReady(env, state, undefined);
     patientCanEnd = check.sufficient;
     state.terminationBlocked = check.sufficient ? '' : (check.reason || '诊断或治疗方案尚未完成');
   }
   if (patientCanEnd) {
     state.done = true;
+    state.stopped = 'patient';
     result.finished = {reason: 'patient_terminate', text: patient.content};
   } else {
     result.next = {speaker: 'patient', lang: state.patientInfo.language, text: patient.content, round: sess.half};
@@ -930,10 +1001,12 @@ async function m2Turn(env, body) {
   if (m2Visuals.length) result.visualAids = m2Visuals;
   if (!state.done && sess.half >= state.settings.maxRounds) {
     state.done = true;
+    state.stopped = 'max_rounds';
     result.finished = {reason: 'max_rounds', text: ''};
   }
 
   if (state.done) {
+    state.currentStage = state.stopped || 'done';
     state.round = sess.half;
     state.teaching = await genTeaching(env, state, undefined);
     state.medicalRecord = await generateMedicalRecord(env, state, undefined);
@@ -970,6 +1043,8 @@ async function m2Finish(env, body) {
   const {state} = sess;
   if (state.done) throw err('演练已结束。');
   state.done = true;
+  state.stopped = 'user_abort';
+  state.currentStage = 'user_abort';
   state.round = sess.half;
   state.teaching = await genTeaching(env, state, undefined);
   state.medicalRecord = await generateMedicalRecord(env, state, undefined);
