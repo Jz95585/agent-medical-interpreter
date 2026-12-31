@@ -10,7 +10,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import {startServer} from './helpers.mjs';
-import {cleanForTts, resolveVoiceProfile, resolveEnglishAccent, BANNED_PRESET_VOICES, BANNED_KOKORO_SIDS} from '../src/audio.mjs';
+import {cleanForTts, resolveVoiceProfile, resolveEnglishAccent, formatSiliconFlowInput, BANNED_PRESET_VOICES, BANNED_KOKORO_SIDS} from '../src/audio.mjs';
 
 test('cleanForTts：英文保留句号/Dr./小数不变成中文句号，中文正常清理省略号', () => {
   const en = cleanForTts('Good morning, Dr. Zhang. I took 3.5 mg yesterday... Any fever?', '英文');
@@ -24,16 +24,25 @@ test('cleanForTts：英文保留句号/Dr./小数不变成中文句号，中文�
 });
 
 test('resolveVoiceProfile：全角色成年职业音色、禁用儿童/偏幼音色、医生与译员均配工作室级母语参考', () => {
-  // 医生无论输入什么 gender，永远锁定成熟成年男声且恢复自然语速 1.0
+  // 医生无论输入什么 gender，永远锁定自然成年男声且恢复自然语速 1.0（去朗诵腔）
   const docZh = resolveVoiceProfile({lang: '中文', role: 'doctor', gender: '女'});
   assert.equal(docZh.gender, '男');
-  assert.ok(docZh.preset.endsWith(':charles'));
-  assert.equal(docZh.kokoroSid, 52); // zm_yunyang
+  assert.ok(docZh.preset.endsWith(':alex'));
+  assert.equal(docZh.kokoroSid, 50); // zm_yunxi（温和对话男声，避免 zm_yunyang 新闻播音腔）
   assert.equal(docZh.speed, 1.0);
   const docEn = resolveVoiceProfile({lang: '英语', role: 'doctor'});
   assert.equal(docEn.gender, '男');
   assert.equal(docEn.refKey, 'ami_doc_en');
   assert.equal(docEn.kokoroSid, 14); // am_fenrir (C+)
+
+  // 中文预置音色自动附加 CosyVoice2 <|endofprompt|> 日常门诊口语指令，英文克隆与显式关闭时不拼接
+  const docPrompted = formatSiliconFlowInput('请问您哪里不舒服？', docZh, {});
+  assert.ok(docPrompted.includes('<|endofprompt|>请问您哪里不舒服？'));
+  assert.ok(docPrompted.includes('口语'));
+  const docCustom = formatSiliconFlowInput('您好', docZh, {TTS_DOCTOR_INSTRUCT: '用温和低声聊天的语气说'});
+  assert.equal(docCustom, '用温和低声聊天的语气说<|endofprompt|>您好');
+  assert.equal(formatSiliconFlowInput('您好', docZh, {TTS_STYLE_INSTRUCT: '0'}), '您好');
+  assert.equal(formatSiliconFlowInput('Hello doctor', docEn, {}), 'Hello doctor');
 
   // 前台与译员各有独立成年专业女声，互不串音，且英文均配专属母语参考音色
   const recZh = resolveVoiceProfile({lang: '中文', role: 'receptionist'});

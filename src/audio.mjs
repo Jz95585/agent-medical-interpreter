@@ -22,12 +22,21 @@ export const BANNED_PRESET_VOICES = new Set(['diana', 'david', 'bella']);
 export const BANNED_KOKORO_SIDS = new Set([51, 45, 46, 11, 18, 19]);
 
 // 角色固定预置音色（中文及其他非英语语种；全部为沉稳自然的成年人声线，彻底禁用幼态/儿童音色）
+// 注：charles 偏广告/朗诵腔，中文医生改用平实自然的 alex + CosyVoice2 口语指令消除播音腔
 const PRESET_VOICES = {
-  doctor: 'FunAudioLLM/CosyVoice2-0.5B:charles',       // 磁性温和成熟成年男声（自然临床问诊听感）
+  doctor: 'FunAudioLLM/CosyVoice2-0.5B:alex',          // 平实温和成年男声（配合门诊口语指令消除朗诵腔）
   receptionist: 'FunAudioLLM/CosyVoice2-0.5B:claire',  // 温和礼貌成年女声（替换原偏幼高音 diana）
   interpreter: 'FunAudioLLM/CosyVoice2-0.5B:anna',     // 沉稳干练成年职业女声（替换原软糯 claire）
-  patient_m: 'FunAudioLLM/CosyVoice2-0.5B:benjamin',   // 低沉自然成年男声（与医生 charles 清晰区分）
+  patient_m: 'FunAudioLLM/CosyVoice2-0.5B:benjamin',   // 低沉自然成年男声（与医生 alex 清晰区分）
   patient_f: 'FunAudioLLM/CosyVoice2-0.5B:claire',     // 自然温和成年女声（与译员 anna 清晰区分）
+};
+
+// CosyVoice2 原生风格控制指令（官方 <|endofprompt|> 协议，用于打破中文预置音色默认的“字正腔圆朗诵腔”）
+const DEFAULT_ZH_INSTRUCT = {
+  doctor: '用医院门诊医生和患者面对面轻松聊天、温和自然的日常口语说',
+  interpreter: '用专业平和、自然流畅的日常口语交谈语气说',
+  receptionist: '用亲切礼貌、轻松自然的日常接待口语说',
+  patient: '用普通人日常聊天的自然口语说',
 };
 
 // 英音/美音成年母语工作室参考样本元数据（由 Kokoro-82M 高评级成年声线生成的 16kHz 样本）
@@ -139,9 +148,9 @@ export function resolveVoiceProfile({lang, role, gender, country} = {}) {
       accent: isEn ? 'us' : '',
       preset: PRESET_VOICES.doctor,
       refKey: isEn ? 'ami_doc_en' : '',
-      kokoroSid: isEn ? 14 : 52, // am_fenrir (C+) / zm_yunyang (沉稳成熟成年男声)
+      kokoroSid: isEn ? 14 : 50, // am_fenrir (C+) / zm_yunxi (温和自然日常对话男声，避免 zm_yunyang 新闻播音腔)
       kokoroLang: isEn ? 'en-us' : 'zh',
-      speed: 1.0, // 恢复自然语速，避免 0.96 降速导致 CosyVoice2 发闷拖沓
+      speed: 1.0,
     };
   }
   if (normRole === 'receptionist') {
@@ -198,7 +207,7 @@ export function resolveVoiceProfile({lang, role, gender, country} = {}) {
     accent: '',
     preset: isMale ? PRESET_VOICES.patient_m : PRESET_VOICES.patient_f,
     refKey: '',
-    kokoroSid: isMale ? 50 : 47, // zm_yunxi / zf_xiaoxiao（禁用偏幼 zf_xiaobei 与男童 zm_yunxia）
+    kokoroSid: isMale ? 52 : 47, // zm_yunyang / zf_xiaoxiao（与医生 zm_yunxi 区分，且禁用偏幼 zf_xiaobei 与男童 zm_yunxia）
     kokoroLang: 'zh',
     speed: 1.0,
   };
@@ -365,27 +374,52 @@ function sleepWithSignal(ms, signal) {
   });
 }
 
-async function callSiliconFlowTtsStream(key, cleanedText, profile, signal) {
+// 组装硅基流动 CosyVoice2 输入文本：中文预置音色自动附加官方 <|endofprompt|> 日常口语风格指令，消除朗诵腔
+export function formatSiliconFlowInput(cleanedText, profile, env = {}, {usingCustomRef = false} = {}) {
+  const body = String(cleanedText || '').slice(0, 1900);
+  if (!body) return '';
+  if (String(env.TTS_STYLE_INSTRUCT || '1').trim() === '0') return body;
+  if (profile?.lang !== '中文') return body;
+  const explicitDoctorInstruct = profile.role === 'doctor' ? String(env.TTS_DOCTOR_INSTRUCT || '').trim() : '';
+  if (usingCustomRef && !explicitDoctorInstruct) return body;
+  const instruct = explicitDoctorInstruct || DEFAULT_ZH_INSTRUCT[profile.role] || '';
+  if (!instruct) return body;
+  return `${instruct}<|endofprompt|>${body}`;
+}
+
+async function callSiliconFlowTtsStream(key, cleanedText, profile, signal, env = {}) {
   let voice = profile.preset;
   let references = null;
+  let usingCustomRef = false;
+
+  // 允许通过 .env 的 TTS_DOCTOR_VOICE 指定硅基流动自定义克隆音色 URI（speech:...）或预置名，灵活定制医生声线
+  const customDoctorVoice = profile.role === 'doctor' && !profile.refKey
+    ? String(env.TTS_DOCTOR_VOICE || '').trim()
+    : '';
+  if (customDoctorVoice) {
+    voice = customDoctorVoice.includes(':') ? customDoctorVoice : `FunAudioLLM/CosyVoice2-0.5B:${customDoctorVoice}`;
+    usingCustomRef = customDoctorVoice.startsWith('speech:');
+  }
 
   if (profile.refKey) {
     const uri = await ensureSiliconFlowVoiceUri(key, profile.refKey, signal);
     if (uri) {
       voice = uri;
+      usingCustomRef = true;
     } else {
       const dataUri = getRefDataUri(profile.refKey);
       const spec = VOICE_REFS[profile.refKey];
       if (dataUri && spec) {
         voice = '';
         references = [{audio: dataUri, text: spec.text}];
+        usingCustomRef = true;
       }
     }
   }
 
   const payload = {
     model: 'FunAudioLLM/CosyVoice2-0.5B',
-    input: cleanedText.slice(0, 2000),
+    input: formatSiliconFlowInput(cleanedText, profile, env, {usingCustomRef}),
     voice,
     response_format: 'mp3',
     stream: true,
@@ -456,7 +490,7 @@ async function ttsStream(env, {text, lang, role, gender, country} = {}, signal =
   const key = String(env.SILICONFLOW_API_KEY || '').trim();
   if (key) {
     try {
-      return await callSiliconFlowTtsStream(key, cleaned, profile, signal);
+      return await callSiliconFlowTtsStream(key, cleaned, profile, signal, env);
     } catch (e) {
       if (e?.name === 'AbortError') throw e;
       // 云端不可用时，尝试本机同性别同口音 Kokoro-82M 神经语音接管（绝不回退浏览器机械合成）
