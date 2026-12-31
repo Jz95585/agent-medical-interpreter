@@ -11,7 +11,7 @@ import {matchTerms, correctMedicalText, searchGlossary, enrichTermDetail, normal
 import * as msd from './msd.mjs';
 import {searchEthics, listEthics, ethicsSources} from './ethics.mjs';
 import {searchTextbooks, textbookStats} from './textbook-kb.mjs';
-import {searchImages, listImages, imageKbStats, search3dModels, list3dModels, models3dStats} from './image-kb.mjs';
+import {searchImages, listImages, imageKbStats, search3dModels, list3dModels, models3dStats, selectVisualAidWithContext} from './image-kb.mjs';
 import {queryOnlineMedicalKB, onlineKbStats, listOnlineArticles} from './online-kb.mjs';
 import {searchScriptNotes, listScriptNotes, scriptNotesStats} from './script-notes-kb.mjs';
 import {recordLessons, lessonsPromptBlock} from './lessons.mjs';
@@ -117,31 +117,30 @@ function makeState(settings) {
   };
 }
 
-// 对话中实时检索并唤起教材配图与 3D 器官模型（高阈值防误触发 + 会话级去重冷却，单场最多自动唤起 6 项）
-function triggerVisualAids(state, text, max = 1) {
-  if (!text || (state.shownImageIds || []).length >= 6) return [];
+// 对话中精准唤起教材配图与 3D 器官模型（角色隔离 + 两阶段 LLM 上下文语义裁判 + 单场最多 3 项，宁缺毋滥）
+// 原则：仅在医生话轮唤起；患者话轮仅在提及用药信息时走 medication 专属通道；译员永不触发
+async function triggerVisualAids(env, state, {speaker = 'doctor', text = '', signal = undefined} = {}) {
+  const shown = state.shownImageIds || (state.shownImageIds = []);
+  if (!text || shown.length >= 3) return [];
   const dept = state.doctor?.specialization || '';
-  const shown = state.shownImageIds || [];
-  const hits = searchImages(text, {
+  const disease = state.patientInfo?.disease_info?.disease_type || state.settings?.params?.disease || '';
+  const recentLog = (state.log || []).filter(e => e.stage !== 'intake' && e.content).slice(-4);
+  const picked = await selectVisualAidWithContext(env, {
+    speaker,
+    text,
     dept,
-    limit: max,
-    minScore: 16,
+    disease,
+    recentLog,
     excludeIds: shown,
-    strictDept: true,
+    signal,
   });
-  const shown3dCount = shown.filter(id => String(id).startsWith('3d_')).length;
-  const m3dHits = shown3dCount < 2
-    ? search3dModels(text, {dept, limit: 1, minScore: 18, excludeIds: shown, strictDept: true})
-    : [];
-  const combined = [...hits, ...m3dHits];
-  if (!combined.length) return [];
-  state.shownImageIds = shown;
+  if (!picked.length) return [];
   state.visualAids = state.visualAids || [];
-  for (const h of combined) {
-    state.shownImageIds.push(h.id);
+  for (const h of picked) {
+    shown.push(h.id);
     state.visualAids.push(h);
   }
-  return combined;
+  return picked;
 }
 
 function errorTypeOf(error) {
@@ -571,7 +570,7 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
       const doctor = await doctorTurn(env, state, runSignal);
       const docRec = tracker.recordTurn({role: 'doctor', round: state.round, text: doctor.content});
       send({type: 'message', round: state.round, speaker: 'doctor', lang: settings.doctorLanguage, text: doctor.content});
-      const docImgs = triggerVisualAids(state, doctor.content, 1);
+      const docImgs = await triggerVisualAids(env, state, {speaker: 'doctor', text: doctor.content, signal: runSignal});
       if (docImgs.length) send({type: 'visual_aid', round: state.round, speaker: 'doctor', images: docImgs});
 
       if (doctor.content && !noInterpreter) {
@@ -592,7 +591,8 @@ async function runAuto(env, body, send, signal, runId, stopCtrl) {
       const patient = await patientTurn(env, state, runSignal);
       const patRec = tracker.recordTurn({role: 'patient', round: state.round, text: patient.content});
       send({type: 'message', round: state.round, speaker: 'patient', lang: state.patientInfo.language, text: patient.content});
-      const patImgs = triggerVisualAids(state, patient.content, 1);
+      // 患者话轮仅在提及用药信息时走 medication 专属通道，其余临床配图全部由医生话轮提供
+      const patImgs = await triggerVisualAids(env, state, {speaker: 'patient', text: patient.content, signal: runSignal});
       if (patImgs.length) send({type: 'visual_aid', round: state.round, speaker: 'patient', images: patImgs});
 
       let interp2Terminated = false;
@@ -850,8 +850,11 @@ async function drillStep(env, body) {
     result.exportId = fin.exportId;
     sessions.delete(body.sessionId);
   }
-  const stepVisuals = triggerVisualAids(state, [translation, next?.text].filter(Boolean).join(' '), 1);
-  if (stepVisuals.length) result.visualAids = stepVisuals;
+  // 模式3：仅依据新生成的医生话轮（或患者提及用药时的专属通道）唤起配图，绝不拿译员译文重复触发
+  if (next?.text && (next.speaker === 'doctor' || next.speaker === 'patient')) {
+    const stepVisuals = await triggerVisualAids(env, state, {speaker: next.speaker, text: next.text});
+    if (stepVisuals.length) result.visualAids = stepVisuals;
+  }
   return json({next, ...result});
 }
 
@@ -989,7 +992,11 @@ async function m2Turn(env, body) {
     result.next = {speaker: 'patient', lang: state.patientInfo.language, text: patient.content, round: sess.half};
   }
 
-  const m2Visuals = triggerVisualAids(state, [utterance, patient.content].filter(Boolean).join(' '), 1);
+  // 模式2（用户扮演医生）：优先按医生话轮唤起；仅当未命中且患者提及用药信息时走患者用药通道
+  let m2Visuals = await triggerVisualAids(env, state, {speaker: 'doctor', text: utterance});
+  if (!m2Visuals.length && patient.content) {
+    m2Visuals = await triggerVisualAids(env, state, {speaker: 'patient', text: patient.content});
+  }
   if (m2Visuals.length) result.visualAids = m2Visuals;
   if (!state.done && sess.half >= state.settings.maxRounds) {
     state.done = true;

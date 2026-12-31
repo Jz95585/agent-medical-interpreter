@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {callModel, parseJSON} from './llm.mjs';
 
 const KB_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'image-kb.json');
 const MODELS_3D_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'models-3d.json');
@@ -13,34 +14,35 @@ const CATEGORY_LABEL = {
   imaging: '医学影像图',
   pathology: '病理/机制示意图',
   procedure: '诊疗原理示意图',
+  medication: '临床用药与给药图示',
 };
 
-// 临床高频口语/症状词 → 配图标准语义词桥接（按专科严格拆解，避免跨科串台，如腰痛绝不桥接到膝关节、CT/B超/X光绝不全局桥接）
+// 临床高频口语/症状词 → 配图标准语义词桥接（按疾病/器官精准映射，避免泛化拉出同科异病图如膀胱癌/前列腺癌）
 const QUERY_BRIDGES = [
-  {re: /肾结石|尿路结石|肾绞痛|血尿|排尿痛|碎石|输尿管/, terms: ['肾', '输尿管', '膀胱', '泌尿', '尿路结石']},
-  {re: /前列腺|尿频|尿急|夜尿|排尿困难|排尿不畅/, terms: ['前列腺', '膀胱', '泌尿']},
-  {re: /心梗|心肌梗死|心绞痛|冠心病|冠状动脉|心脏支架/, terms: ['心脏', '冠状动脉', '心电图', '心肌梗死']},
-  {re: /房颤|心律失常|心悸|心跳不齐|早搏|心电图/, terms: ['心传导', '心电图', '心脏', '心房颤动']},
-  {re: /哮喘|慢阻肺|肺气肿|支气管扩张|支气管哮喘/, terms: ['气管', '支气管', '肺', '哮喘']},
-  {re: /胃痛|胃炎|胃溃疡|反酸|胃镜|烧心|十二指肠/, terms: ['胃', '十二指肠', '食管', '消化']},
-  {re: /胆结石|胆囊炎|右上腹痛|胆管|肝硬化|肝炎|脂肪肝/, terms: ['肝', '胆囊', '胆管', '胰腺']},
-  {re: /阑尾炎|右下腹痛|麦氏点/, terms: ['阑尾', '盲肠']},
-  {re: /大肠|结肠|直肠|肠镜|息肉|小肠|肠梗阻|肠炎|脾大|脾破裂/, terms: ['大肠', '结肠', '小肠', '脾']},
-  {re: /偏头痛|中风|脑卒中|脑出血|脑梗|颅脑/, terms: ['脑', '大脑', '脑血管', '颅脑']},
-  {re: /膝关节|膝盖痛|半月板|前交叉韧带|膝关节骨关节炎|全膝关节置换/, terms: ['膝关节', '半月板', '骨关节炎']},
-  {re: /腰椎间盘|椎间盘突出|坐骨神经痛|颈椎病|脊柱侧弯/, terms: ['脊柱', '腰椎', '颈椎']},
-  {re: /髋关节|股骨头|骨折|关节脱位/, terms: ['髋关节', '骨折', '骨骼']},
-  {re: /甲状腺|甲亢|甲减|脖子粗/, terms: ['甲状腺']},
-  {re: /糖尿病|胰岛素|血糖高|高血糖|低血糖|胰腺炎/, terms: ['胰岛', '胰腺']},
-  {re: /视力|眼痛|青光眼|白内障|近视|散光|视网膜|角膜|眼底/, terms: ['眼球', '视网膜', '角膜', '晶状体']},
-  {re: /耳鸣|中耳炎|鼓膜|鼻窦炎|咽痛|扁桃体|声带|声音嘶哑|喉炎|喉镜/, terms: ['耳', '鼓膜', '鼻窦', '咽', '喉']},
-  {re: /气管插管|气切|支气管镜/, terms: ['气管', '支气管', '喉']},
-  {re: /月经|怀孕|妊娠|分娩|产检|子宫|卵巢|宫颈|多囊|乳腺|乳房|脱垂/, terms: ['子宫', '卵巢', '盆腔', '乳腺', '胎盘', '分娩', '宫颈']},
-  {re: /皮肤|皮疹|湿疹|荨麻疹|痤疮|痘痘|头癣|真菌|红斑狼疮/, terms: ['皮肤', '表皮', '真皮', '皮疹', '痤疮', '皮肤病']},
-  {re: /牙痛|牙齿|龋齿|蛀牙|乳牙|恒牙|智齿|腮腺|下颌|口腔/, terms: ['恒牙', '乳牙', '牙齿', '腮腺', '上颌骨', '下颌骨']},
-  {re: /小儿|新生儿|婴儿|儿童|佝偻病|先心病|室间隔缺损/, terms: ['新生儿', '婴幼儿', '小儿', '室间隔缺损', '佝偻病']},
-  {re: /针灸|经络|穴位|任脉|督脉|膀胱经|舌苔|脉象|中医/, terms: ['经络', '腧穴', '督脉', '任脉', '膀胱经', '脉波', '舌']},
-  {re: /心肺复苏|步态|康复训练|偏瘫康复|动脉瘤/, terms: ['步态', '康复', '心肺复苏', '动脉瘤']},
+  {re: /肾结石|尿路结石|肾绞痛|碎石|输尿管|kidney\s*stone|renal\s*calcul|ureter/i, terms: ['肾', '输尿管', '尿路结石', '肾脏']},
+  {re: /前列腺|prostate/i, terms: ['前列腺']},
+  {re: /心梗|心肌梗死|心绞痛|冠心病|冠状动脉|心脏支架|coronary|myocardial|angina/i, terms: ['心脏', '冠状动脉', '心电图', '心肌梗死']},
+  {re: /房颤|心律失常|心电图|atrial\s*fibrillation|arrhythmia|ecg|ekg/i, terms: ['心传导', '心电图', '心脏', '心房颤动']},
+  {re: /哮喘|慢阻肺|肺气肿|支气管扩张|支气管哮喘|asthma|copd|bronch/i, terms: ['气管', '支气管', '肺', '哮喘']},
+  {re: /胃痛|胃炎|胃溃疡|反酸|胃镜|十二指肠|gastritis|gastric\s*ulcer|endoscop/i, terms: ['胃', '十二指肠', '食管']},
+  {re: /胆结石|胆囊炎|胆管|肝硬化|肝炎|脂肪肝|gallstone|cholecystitis|cirrhosis/i, terms: ['肝', '胆囊', '胆管']},
+  {re: /阑尾炎|麦氏点|appendicitis/i, terms: ['阑尾', '盲肠']},
+  {re: /结肠|直肠|肠镜|息肉|肠梗阻|脾破裂|colon|rectum|colonoscop/i, terms: ['大肠', '结肠', '小肠', '脾']},
+  {re: /中风|脑卒中|脑出血|脑梗|颅脑|stroke|cerebral/i, terms: ['脑', '大脑', '脑血管', '颅脑']},
+  {re: /膝关节|半月板|前交叉韧带|膝关节骨关节炎|全膝关节置换|knee|meniscus|osteoarthritis/i, terms: ['膝关节', '半月板', '骨关节炎']},
+  {re: /腰椎间盘|椎间盘突出|坐骨神经痛|颈椎病|脊柱侧弯|disc\s*herniation|sciatica|spine/i, terms: ['脊柱', '腰椎', '颈椎']},
+  {re: /髋关节|股骨头|骨折|关节脱位|hip\s*joint|fracture/i, terms: ['髋关节', '骨折', '骨骼']},
+  {re: /甲状腺|甲亢|甲减|thyroid/i, terms: ['甲状腺']},
+  {re: /糖尿病|胰岛素|高血糖|低血糖|胰腺炎|diabetes|insulin|pancreas/i, terms: ['胰岛', '胰腺']},
+  {re: /青光眼|白内障|视网膜|角膜|眼底|glaucoma|cataract|retina|cornea/i, terms: ['眼球', '视网膜', '角膜', '晶状体']},
+  {re: /中耳炎|鼓膜|鼻窦炎|扁桃体|声带|喉炎|喉镜|otitis|tympanic|sinusitis|tonsil|vocal/i, terms: ['耳', '鼓膜', '鼻窦', '咽', '喉']},
+  {re: /气管插管|气切|支气管镜|intubation|bronchoscop/i, terms: ['气管', '支气管', '喉']},
+  {re: /怀孕|妊娠|分娩|产检|子宫|卵巢|宫颈|多囊|乳腺|乳房|脱垂|pregnan|uterus|ovary|cervix|breast/i, terms: ['子宫', '卵巢', '盆腔', '乳腺', '胎盘', '分娩', '宫颈']},
+  {re: /湿疹|荨麻疹|痤疮|头癣|红斑狼疮|eczema|urticaria|acne/i, terms: ['皮肤', '表皮', '真皮', '皮疹', '痤疮']},
+  {re: /牙痛|牙齿|龋齿|乳牙|恒牙|智齿|腮腺|下颌|tooth|dental|parotid|mandible/i, terms: ['恒牙', '乳牙', '牙齿', '腮腺', '上颌骨', '下颌骨']},
+  {re: /新生儿|佝偻病|先心病|室间隔缺损|neonat|rickets|vsd/i, terms: ['新生儿', '婴幼儿', '室间隔缺损', '佝偻病']},
+  {re: /针灸|经络|穴位|任脉|督脉|膀胱经|舌苔|脉象|中医|acupuncture|meridian/i, terms: ['经络', '腧穴', '督脉', '任脉', '膀胱经', '脉波', '舌']},
+  {re: /心肺复苏|步态|康复训练|偏瘫康复|动脉瘤|cpr|rehab|aneurysm/i, terms: ['步态', '康复', '心肺复苏', '动脉瘤']},
 ];
 
 // 专科归属簇：用于对话/Copilot 自动唤起时的科室相关性硬门控，杜绝泌尿外科误弹骨科/眼科/妇科/口腔科配图
@@ -160,12 +162,13 @@ function matchKeywordInText(lowerText, kw) {
 // 统一检索引擎（2D 配图与 3D 器官模型共用）：
 // - strictDept=true（对话自动唤起 & Copilot 实时监听）：启用检查模态防单独触发 + 跨科硬门控，杜绝图文不符
 // - strictDept=false（手动共享图鉴搜索）：允许跨全库自由查图，但依然防止纯模态词把无关器官顶到首位
-function rankVisualItems(items, query, {dept = '', limit = 3, minScore = 10, excludeIds = [], strictDept = false, is3d = false} = {}) {
+function rankVisualItems(items, query, {dept = '', limit = 3, minScore = 10, excludeIds = [], strictDept = false, is3d = false, categories = null} = {}) {
   const q = String(query || '').trim();
   if (!q || !items.length) return [];
 
   const lower = q.toLowerCase();
   const excluded = new Set(excludeIds || []);
+  const catSet = Array.isArray(categories) && categories.length ? new Set(categories) : null;
 
   // 扩展桥接词（仅作补充加权，且在 strictDept 模式下不得突破跨科门控）
   const bridgeTerms = new Set();
@@ -182,6 +185,7 @@ function rankVisualItems(items, query, {dept = '', limit = 3, minScore = 10, exc
   const scored = [];
   for (const item of items) {
     if (excluded.has(item.id)) continue;
+    if (catSet && !catSet.has(item.category)) continue;
     const deptCompat = evaluateDeptCompat(item.dept, dept);
 
     let specificScore = 0;      // 具体器官/疾病/解剖词得分（核心依据）
@@ -274,9 +278,9 @@ function rankVisualItems(items, query, {dept = '', limit = 3, minScore = 10, exc
 }
 
 // 语义/关键词混合检索医学配图（默认 minScore=10 防无关寒暄误弹窗；自动唤起请传 strictDept: true）
-export function searchImages(query, {dept = '', limit = 3, minScore = 10, excludeIds = [], strictDept = false} = {}) {
+export function searchImages(query, {dept = '', limit = 3, minScore = 10, excludeIds = [], strictDept = false, categories = null} = {}) {
   const {images} = loadImageKB();
-  return rankVisualItems(images, query, {dept, limit, minScore, excludeIds, strictDept, is3d: false})
+  return rankVisualItems(images, query, {dept, limit, minScore, excludeIds, strictDept, is3d: false, categories})
     .map(({score, item: img, matchedKeywords}) => ({
       id: img.id,
       imageUrl: img.imageUrl,
@@ -382,4 +386,117 @@ export function models3dStats() {
   const {version, license, stats, models} = load3dModels();
   const totalMB = Number(stats.totalMB || models.reduce((s, m) => s + (m.sizeMB || 0), 0).toFixed(2));
   return {total: models.length, totalMB, version, license};
+}
+
+// ─── 角色门控 + 两阶段（粗排 Top5 + 轻量 LLM 上下文语义裁判）精准唤起 ───
+const MEDICATION_RE = /吃.{0,4}药|服药|服用|口服|外用|含服|滴眼|滴鼻|吸入器?|雾化|胰岛素|注射笔?|贴剂|胶囊|片剂|颗粒|药片|药水|药膏|处方|止痛药|消炎药|抗生素|降压药|降糖药|退烧药|布洛芬|阿司匹林|对乙酰氨基酚|阿莫西林|头孢|二甲双胍|硝苯地平|塞来昔布|硝酸甘油|激素|medication|medicine|drug|pill|tablet|capsule|inhaler|nebuliz|insulin|injection|eyedrop|ointment|prescri|dosage|\b\d+\s*mg\b|ibuprofen|aspirin|acetaminophen|paracetamol|metformin|amoxicillin|antibiotic|steroid/i;
+
+const DOCTOR_VISUAL_INTENT_RE = /解剖|位置|结构|器官|血管|神经|骨骼|关节|结石|梗阻|机制|原理|示意图|模型|看看|检查|造影|彩超|超声|b超|ct|mri|核磁|x线|x光|心电图|胃镜|肠镜|触诊|听诊|穿刺|手术|置换|支架|插管|康复|步态|怀疑|考虑|诊断|治疗|方案|用药|服药|注射|吸入|anatomy|organ|structure|stone|blockage|scan|ultrasound|x-?ray|mri|\bct\b|ecg|ekg|endoscop|exam|diagnos|suspect|treat|surgery|stent|inhaler|insulin|medicat/i;
+
+export function hasMedicationMention(text) {
+  return MEDICATION_RE.test(String(text || ''));
+}
+
+export function hasDoctorVisualIntent(text) {
+  return DOCTOR_VISUAL_INTENT_RE.test(String(text || ''));
+}
+
+/**
+ * 问诊对话中的精准视觉辅助唤起（四层漏斗）：
+ * 1. 角色严格隔离：原则上仅在医生话轮唤起；译员/前台永不触发；患者仅在明确提及用药信息时走专属 medication 通道（绝不硬凑解剖/影像图）
+ * 2. 话轮意图门控：医生纯寒暄/例行问病史直接跳过
+ * 3. 本地专科粗排 Top 5（含 2D 配图与 3D 器官模型）
+ * 4. 轻量 LLM 上下文语义裁判：结合科室、核心疾病、近期上下文与候选图描述做严格筛选，宁缺毋滥（无高度相关图必须返回 null）
+ */
+export async function selectVisualAidWithContext(env, {
+  speaker = 'doctor',
+  text = '',
+  dept = '',
+  disease = '',
+  recentLog = [],
+  excludeIds = [],
+  signal = undefined,
+} = {}) {
+  const utterance = String(text || '').trim();
+  if (!utterance) return [];
+
+  // 1. 角色门控：译员与前台绝不主动弹图；患者仅限用药信息专属通道（方案 B：严格只查 medication 分类）
+  if (speaker !== 'doctor' && speaker !== 'patient') return [];
+
+  let candidates = [];
+  if (speaker === 'patient') {
+    if (!hasMedicationMention(utterance)) return [];
+    candidates = searchImages(utterance, {
+      dept,
+      limit: 5,
+      minScore: 12,
+      excludeIds,
+      strictDept: true,
+      categories: ['medication'],
+    });
+  } else {
+    if (!hasDoctorVisualIntent(utterance)) return [];
+    const imgHits = searchImages(utterance, {
+      dept,
+      limit: 4,
+      minScore: 16,
+      excludeIds,
+      strictDept: true,
+    });
+    const shown3dCount = (excludeIds || []).filter(id => String(id).startsWith('3d_')).length;
+    const m3dHits = shown3dCount < 1
+      ? search3dModels(utterance, {dept, limit: 1, minScore: 18, excludeIds, strictDept: true})
+      : [];
+    const seen = new Set();
+    for (const item of [...imgHits, ...m3dHits]) {
+      if (!seen.has(item.id)) {
+        seen.add(item.id);
+        candidates.push(item);
+      }
+    }
+    candidates = candidates.slice(0, 5);
+  }
+
+  if (!candidates.length) return [];
+
+  // 干跑模式：无需调用外部模型，仅在高置信度时返回首条
+  if (!env || env.DRY_RUN === '1') {
+    const top = candidates[0];
+    return top && top.score >= 20 ? [top] : [];
+  }
+
+  // 2. 轻量 LLM 上下文语义裁判（宁缺毋滥，严禁同科异病/脱离上下文强行弹图）
+  const contextLines = (Array.isArray(recentLog) ? recentLog : [])
+    .filter(e => e && e.content && e.stage !== 'intake')
+    .slice(-4)
+    .map(e => `${e.role === 'doctor' ? '医生' : e.role === 'patient' ? '患者' : '译员'}：${String(e.content).slice(0, 120)}`)
+    .join('\n');
+
+  const candSummary = candidates.map((c, idx) => (
+    `${idx + 1}. id="${c.id}" | 类型=${c.is3d ? '3D器官模型' : c.categoryLabel} | 标题=${c.title} | 科室=${(c.dept || []).join('/')} | 内容=${String(c.visualDescription || c.patientExplainZh || '').slice(0, 120)}`
+  )).join('\n');
+
+  const roleLabel = speaker === 'patient' ? '患者（提及用药信息）' : '医生';
+  try {
+    const r = await callModel(env, [
+      {
+        role: 'system',
+        content: '你是医疗问诊教学配图相关性裁判，只输出严格 JSON：{"selectedId": "候选id或null", "reason": "不超过25字的判断理由"}。判断铁律：1) 候选图必须与「当前话轮内容」及「本场核心疾病/上下文」高度直接相关，且能帮助当前沟通讲解；2) 严禁同科异病错配（例如肾结石场景绝不能选肾结核、膀胱癌MRI、前列腺癌MRI或肾小球肾炎微观病理图）；3) 若当前话轮只是例行寒暄、简单问病史，或所有候选图都不够贴合，宁缺毋滥，必须返回 {"selectedId": null, "reason": "..."}。',
+      },
+      {
+        role: 'user',
+        content: `当前科室：${dept || '未指定'}\n本场核心疾病：${disease || '未明确'}\n近期对话上下文：\n${contextLines || '（无）'}\n\n当前发言角色：${roleLabel}\n当前话轮原话：${utterance}\n\n候选配图（请最多选 1 张，不贴合务必返回 null）：\n${candSummary}`,
+      },
+    ], {json: true, max: 160, temperature: 0, tag: 'visual_aid_judge', signal});
+    const parsed = typeof r.message === 'string' ? parseJSON(r.message) : r.message;
+    const chosenId = parsed && typeof parsed.selectedId === 'string' ? parsed.selectedId.trim() : '';
+    if (!chosenId || chosenId.toLowerCase() === 'null' || chosenId.toLowerCase() === 'none') return [];
+    const matched = candidates.find(c => c.id === chosenId);
+    if (!matched) return [];
+    return [{...matched, matchReason: String(parsed.reason || '').trim()}];
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    // 裁判服务异常时宁缺毋滥，直接不弹图，避免未校验的无关配图污染界面
+    return [];
+  }
 }
