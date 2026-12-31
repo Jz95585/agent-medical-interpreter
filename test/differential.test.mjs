@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import {fallbackDifferentialPlan, differentialPromptBlock, parseDifferentialPlan} from '../src/differential.mjs';
-import {interpreterSystem, doctorSystem, patientSystem, diagnosisReady, interpreterIntakeOpen, patientTurn, doctorTurn} from '../src/agents.mjs';
+import {fallbackDifferentialPlan, differentialPromptBlock, parseDifferentialPlan, formatDialogueTranscript, analyzeClinicalProgress, buildClinicalProgressBlock} from '../src/differential.mjs';
+import {interpreterSystem, doctorSystem, patientSystem, diagnosisReady, interpreterIntakeOpen, patientTurn, doctorTurn, detectRepeatedDoctorQuestion} from '../src/agents.mjs';
 import {startServer, post} from './helpers.mjs';
 
 async function mockModel(t, respond) {
@@ -257,4 +257,81 @@ test('模式2患者提前终止仍须通过诊断完成度审核', async t => {
   assert.equal(data.next.speaker, 'patient');
   assert.equal(diagnosisChecks, 1);
   assert.equal(reviewCalls(mock).length, 0);
+});
+
+test('临床进度台账与动态打勾清单：清晰展示编号对话、标记已覆盖项并推进诊疗阶段', () => {
+  const s = agentState();
+  s.settings.maxRounds = 8;
+  const view = [
+    {role: 'doctor', content: '您好，疼痛是从什么时候开始的，具体在哪个部位？'},
+    {role: 'interpreter', content: '右侧腰部绞痛已经三天了，疼得很厉害。'},
+    {role: 'doctor', content: '以前有过类似情况吗？有没有药物过敏？'},
+    {role: 'interpreter', content: '以前没有过，也没有药物过敏。'},
+    {role: 'doctor', content: '有没有发烧或者血尿？'},
+    {role: 'interpreter', content: '没有发烧，今天早上有一点血尿。'},
+    {role: 'doctor', content: '什么情况会加重或缓解疼痛？'},
+    {role: 'interpreter', content: '活动的时候更痛，休息会稍微好一点。'},
+  ];
+  const transcript = formatDialogueTranscript(view);
+  assert.match(transcript, /第1轮 医生：/);
+  assert.match(transcript, /第1轮 患者（经译员）：右侧腰部绞痛已经三天了/);
+
+  const progress = analyzeClinicalProgress(s, view);
+  assert.ok(progress.doneIndices.length >= 4, `已问并已答的清单项应被打勾覆盖：${progress.doneIndices.join(',')}`);
+  assert.equal(progress.phase, 'diagnosis_plan', '核心病史已齐备且到第4轮时应推进至诊断与方案阶段');
+
+  const dynBlock = differentialPromptBlock(s.differentialPlan, 'doctor', progress);
+  assert.match(dynBlock, /\[✓ 已覆盖，严禁再问\]/);
+  const progressBlock = buildClinicalProgressBlock(progress);
+  assert.match(progressBlock, /患者已明确陈述的信息（严禁重复询问）/);
+  assert.match(progressBlock, /诊断与诊疗方案推进/);
+});
+
+test('医生防重复提问检测与定向重写：隔轮重问已答问题自动拦截并推进诊疗', async t => {
+  const view = [
+    {role: 'doctor', content: '您好，请问今天主要哪里不舒服，疼了几天了？'},
+    {role: 'interpreter', content: '右侧腰痛三天了。'},
+    {role: 'doctor', content: '平时有吃什么药吗，有没有药物过敏？'},
+    {role: 'interpreter', content: '平时不吃药，也没有药物过敏。'},
+    {role: 'doctor', content: '有没有发烧或者恶心呕吐？'},
+    {role: 'interpreter', content: '没有发烧，也没有呕吐。'},
+  ];
+
+  // 1) 确定性检测：隔轮再次询问药物过敏 → 命中重复
+  const rep = detectRepeatedDoctorQuestion('对了，我想再问一下您有没有什么药物过敏史？', view);
+  assert.ok(rep, '隔轮重问药物过敏应被识别');
+  assert.equal(rep.round, 2);
+  // 新话题问诊或给出初步判断/检查建议 → 不误伤
+  assert.equal(detectRepeatedDoctorQuestion('家里人有类似病史吗？', view), null);
+  assert.equal(detectRepeatedDoctorQuestion('结合您右侧腰痛三天且无发热，初步考虑肾结石，建议先做泌尿系超声检查确认结石位置。', view), null);
+
+  // 2) 端到端 doctorTurn：模型首次草稿重复第2轮问题 → 触发定向纠正并改写为推进诊断
+  let callCount = 0;
+  let sawDedupCorrection = false;
+  const mock = await mockModel(t, body => {
+    const usr = String(body.messages?.[1]?.content || '');
+    callCount++;
+    if (usr.includes('严禁重复询问患者已答内容')) {
+      sawDedupCorrection = true;
+      return '结合您右侧腰痛三天、无发热也无过敏史的情况，初步考虑肾结石，建议先做泌尿系超声确认结石大小与位置。';
+    }
+    return '请问您平时有没有什么药物过敏或者长期吃的药？';
+  });
+  const s = agentState();
+  s.log = [
+    {role: 'doctor', content: view[0].content},
+    {role: 'interpreter', dir: 'to_doctor', content: view[1].content},
+    {role: 'doctor', content: view[2].content},
+    {role: 'interpreter', dir: 'to_doctor', content: view[3].content},
+    {role: 'doctor', content: view[4].content},
+    {role: 'interpreter', dir: 'to_doctor', content: view[5].content},
+  ];
+  const turn = await doctorTurn(envOf(mock), s);
+  assert.equal(sawDedupCorrection, true, '应触发防重复提问定向纠正');
+  assert.ok(callCount >= 2);
+  assert.match(turn.content, /初步考虑肾结石/);
+  // 校验发给模型的对话已改用编号文本而非单行 JSON，且带上了临床进度台账
+  const firstReq = String(mock.bodies[0]?.messages?.[1]?.content || '');
+  assert.match(firstReq, /第1轮 医生：/);
+  assert.match(firstReq, /临床进度台账/);
 });

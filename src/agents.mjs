@@ -11,7 +11,7 @@ import {doctorStylePrompt, patientPersonalityPrompt, religionProfilePrompt, diet
 import {normalizeLang, isSameLang, langMismatch, bigramOverlap, checkTranslationL1, verifyTranslationQA} from './turn-state.mjs';
 import {ethicsSystemBlock} from './ethics.mjs';
 import {queryOnlineMedicalKB} from './online-kb.mjs';
-import {buildDifferentialPlan, differentialPromptBlock, differentialAuditText} from './differential.mjs';
+import {buildDifferentialPlan, differentialPromptBlock, differentialAuditText, formatDialogueTranscript, analyzeClinicalProgress, buildClinicalProgressBlock, CLINICAL_TOPICS} from './differential.mjs';
 
 // ─── 终止判断（修复版：正文 + 结尾 TERMINATE 均识别）───
 function isTerminate(text) {
@@ -275,7 +275,7 @@ function customSystem(state, key, fallback, requiredBlock = '') {
 }
 
 // ─── 医生/前台智能体（移植 MedicalProfessionalAgent，场景化角色人设）───
-function doctorSystem(state) {
+function doctorSystem(state, progress = null) {
   const sc = getScenario(state.settings.scenario);
   const dl = state.settings.doctorLanguage || '中文';
   const roleText = sc.doctorRoleText
@@ -294,19 +294,61 @@ function doctorSystem(state) {
 你的输出中不应该有任何特殊符号如括号，破折号，冒号等。
 检查与操作建议的循证纪律（硬性要求）：给出检查建议或操作指导（如检查前的准备、能否佩戴耳机/饰品、进入设备间的要求、体位与时长）时，必须以诊疗手册检索资料为依据；资料未涵盖的设备级操作细节，只能给通用表述并明确告知"具体注意事项以检查科室工作人员的现场指导为准"，严禁凭常识编造具体操作细节或设备允许性。
 医疗安全红线（硬性要求）：不得建议患者自行停药、改变处方剂量或用药频次；仅对育龄女性（女性且约15–55岁）安排放射类检查（X光/CT等）前，若此前尚未确认过，应确认是否怀孕或可能怀孕——严禁向男性、儿童或高龄女性询问怀孕，也不要重复询问患者已明确否认的妊娠问题；磁共振检查严禁金属物品；儿童、孕妇、老年人用药与检查遵相应专科指引；出现急诊指征时必须明确告知立即急诊就医。${doctorStylePrompt(state.settings.params)}
-话轮管理（硬性要求）：你每次发言只允许做一件事——要么只提出一个问题，要么只传达一条信息或医嘱。即使有多个问题或事项，也必须分多轮逐一提出，禁止在一次输出中连续追问多个问题。
-话轮长度：日常问诊与解释每次不超过三句（约 150 字）；给出诊断与治疗方案时可展开，但控制在五句以内，且不得在一次话轮中同时完成诊断+方案+医嘱多件事。
+话轮密度与话轮长度（硬性要求）：保持口译员可顺畅记忆的简短篇幅（日常 2～3 句、约 80～160 字；交代诊断或治疗方案时最多 4 句、不超过 220 字），同时保证每轮有实质信息推进——① 问诊阶段每次可自然合并 2 个强关联的紧邻问题（如“起病时间与疼痛性质”或“既往病史与药物过敏”），避免把简单信息拆成多轮挤牙膏，也禁止一次塞入 3 个以上互不相关的问题；② 患者已经回答过的内容绝不重复追问，简短承接后直接推进到下一个信息缺口；③ 拿到核心线索后及时在同一轮简明交代“初步判断 + 关键检查/治疗方向”，下一轮补齐“用药细节 + 复诊与警示指征”，推动就医进程高效闭环。
 自然临床口语纪律（硬性要求）：像真实门诊医生一样直接自然沟通——① 严禁频繁用“您问得很好”“您这个问题很关键”“您问得很实际”等课堂式夸奖开头，也严禁反复说“我想先问您一个问题”“我想再问您一个问题”这类机械垫话，请直接切入解释或提问；② 开场问诊或提问时一句说清即可，禁止用同义句连问两次（如禁止“今天哪里不舒服，主要是哪里困扰您”）。
 当你想终止对话时，请直接输出 'TERMINATE'。
 ${sc.terminateNote}
 对话推进要求：像真实问诊一样层层深入——先消化患者已提供的陈述并从中提取关键信息（症状、部位、时长、诱因、既往史），下一步追问应建立在这些信息之上；不要重复询问患者已经回答过的内容，也不要跳过信息缺口直接给诊断。${kbNote}
-${differentialPromptBlock(state.differentialPlan, 'doctor')}
+${differentialPromptBlock(state.differentialPlan, 'doctor', progress)}
 请始终使用${dl}表达。`;
 }
 
 // 医生系统提示词：支持用户自定义模板（仅本场生效）
-function doctorSystemPrompt(state) {
-  return customSystem(state, 'doctorSystem', doctorSystem(state), differentialPromptBlock(state.differentialPlan, 'doctor'));
+function doctorSystemPrompt(state, progress = null) {
+  return customSystem(state, 'doctorSystem', doctorSystem(state, progress), differentialPromptBlock(state.differentialPlan, 'doctor', progress));
+}
+
+// 确定性重复提问检测：拦截医生隔轮重问“已问过且患者已答”的问题，防止原地打转
+function detectRepeatedDoctorQuestion(draft, view) {
+  const text = String(draft || '').trim();
+  if (!text || !Array.isArray(view) || view.length < 2) return null;
+  // 仅当本轮主要在提问、且未给出新的诊断/治疗方案推进时进行重复拦截
+  const hasQuestion = /[？?]|有没有|是否|多久|哪|什么|几|过吗|吗[。！]?$/.test(text);
+  if (!hasQuestion) return null;
+  const advancesDiagnosisOrPlan = /初步(判断|考虑|诊断)|高度怀疑|建议.{0,10}(做|查|拍|服|吃|用|开)|处方|口服|每日|复诊|随访|diagnos|recommend.{0,12}(test|scan|med)|prescrib|follow-?up/i.test(text);
+  if (advancesDiagnosisOrPlan) return null;
+
+  const stripFiller = s => String(s || '')
+    .replace(/请问|您好|你好|麻烦|能不能|可以告诉我|我想了解|我想确认|再确认一下|目前|平时|最近|主要|具体|一下|呢|呀|吧/g, '')
+    .trim();
+  const draftClean = stripFiller(text);
+  const draftTopics = CLINICAL_TOPICS.filter(t => t.re.test(text)).map(t => t.id);
+
+  let docRound = 0;
+  for (let i = 0; i < view.length; i++) {
+    if (view[i].role !== 'doctor') continue;
+    docRound += 1;
+    const prev = String(view[i].content || '').trim();
+    if (!prev) continue;
+    const patAfter = view.slice(i + 1).find(e => e.role !== 'doctor' && e.content);
+    if (!patAfter) continue; // 只拦截已经得到患者回答的旧问题
+
+    const prevClean = stripFiller(prev);
+    const overlap = bigramOverlap(draftClean, prevClean);
+    if (overlap >= 0.45) {
+      return {round: docRound, reason: `与第 ${docRound} 轮提问高度重复`, prevQuestion: prev, patientAnswer: patAfter.content};
+    }
+
+    if (draftTopics.length > 0) {
+      const prevTopics = new Set(CLINICAL_TOPICS.filter(t => t.re.test(prev)).map(t => t.id));
+      const allDraftTopicsRepeated = draftTopics.every(id => prevTopics.has(id));
+      if (allDraftTopicsRepeated) {
+        const labels = CLINICAL_TOPICS.filter(t => draftTopics.includes(t.id)).map(t => t.label).join('、');
+        return {round: docRound, reason: `重复询问第 ${docRound} 轮已覆盖的「${labels}」`, prevQuestion: prev, patientAnswer: patAfter.content};
+      }
+    }
+  }
+  return null;
 }
 
 function doctorView(state) {
@@ -321,7 +363,8 @@ function doctorView(state) {
 async function doctorTurn(env, state, signal) {
   const scenario = getScenario(state.settings.scenario);
   const view = doctorView(state);
-  const convText = JSON.stringify(view, null, 0);
+  const directTalk = !!state.noInterpreter;
+  const convText = formatDialogueTranscript(view, {directTalk});
 
   // 首轮自动注入 MSD 专业版资料（professional version → 医生），并留存供剧本讲解导出
   // 预约挂号等非诊疗场景关闭 MSD 检索；level 区分疾病专条 / 相关条目 / 未收录
@@ -361,6 +404,10 @@ async function doctorTurn(env, state, signal) {
     );
   }
 
+  const progress = analyzeClinicalProgress(state, view);
+  const progressBlock = buildClinicalProgressBlock(progress);
+  const docSys = doctorSystemPrompt(state, progress);
+
   // 诊前接入完成后的开场衔接：医生不再重复自我介绍/核对身份，直接进入问诊
   const intakeNote = state.intakeDone
     ? `诊前接入已完成：译员已向患者自我介绍并核对了患者身份${state.patientInfo.name ? '（患者姓名：' + state.patientInfo.name + '）' : ''}，患者${state.intake?.familiar ? '有医疗口译使用经验' : '是首次使用医疗口译服务'}。你的开场不需要再自我介绍或重新核对身份，直接问候并进入问诊正题。`
@@ -373,12 +420,11 @@ async function doctorTurn(env, state, signal) {
   const patientBasicNote = pi.gender || pi.age
     ? `患者基本信息（挂号单可见）：姓名 ${pi.name || '未知'}，性别 ${pi.gender || '未知'}，年龄 ${pi.age || '未知'} 岁${pi.gender === '男' ? '（常规男性，严禁询问怀孕或备孕）' : ''}。\n`
     : '';
-  const directTalk = !!state.noInterpreter;
   const prompt = `${directTalk ? '你和患者已有下面的对话：' : '你和口译员已有下面的对话：'}
 ${convText}
-${patientBasicNote}${refText}${blockNote}
+${patientBasicNote}${progressBlock}${refText}${blockNote}
 ${scenario.id === 'followup' && view.length <= 1 ? `本次复诊针对的疾病是「${state.patientInfo.disease_info.disease_type}」，患者既往情况——症状：${state.patientInfo.disease_info.symptoms.join('、')}；病史：${state.patientInfo.disease_info.medical_history}。请围绕这一疾病复诊，不要询问与本疾病无关的症状。\n` : ''}
-请你根据上述对话内容，继续以${state.doctor.roleLabel}的身份${directTalk ? '直接回复患者' : '回答口译员'}。
+请你根据上述对话内容与临床进度台账，继续以${state.doctor.roleLabel}的身份${directTalk ? '直接回复患者' : '回答口译员'}。
 ${view.length <= 1 ? (intakeNote || scenario.doctorOpening) : ''}
 ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案时请你尽可能详细地描述你的诊断和治疗建议，包括可能的药物、剂量、使用方法等。' : ''}
 你应该始终使用第一人称直接跟患者对话，不要输出括号中的说明或"根据患者的症状"分析等内容。
@@ -386,7 +432,7 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
 如果你认为对话可以结束，直接回复"TERMINATE"，否则你的输出中不应该包含任何"TERMINATE"。`;
 
   const dl = state.settings.doctorLanguage || '中文';
-  let reply = await callWithLangCheck(env, doctorSystemPrompt(state), prompt, dl,
+  let reply = await callWithLangCheck(env, docSys, prompt, dl,
     {max: 900, temperature: 0.5, tag: state.settings.scenario === 'followup' ? 'doctor_follow' : 'doctor', signal}, signal);
 
   // 保留 SQL: 文本约定（最多一轮检索回灌）
@@ -395,7 +441,7 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
     const kw = (/%\s*([^%']+?)\s*%/.exec(m[1]) || [null, state.patientInfo.disease_info.disease_type])[1];
     const found = msd.search(String(kw || state.patientInfo.disease_info.disease_type), 3);
     const hits = await msd.rerank(env, kw || state.patientInfo.disease_info.disease_type, found.hits, signal);
-    reply = await callWithLangCheck(env, doctorSystemPrompt(state),
+    reply = await callWithLangCheck(env, docSys,
       `${prompt}\n\n你刚才请求查询知识库「${kw}」，检索结果：\n${JSON.stringify(hits)}\n\n请基于检索结果生成医生回复。`, dl,
       {max: 900, temperature: 0.5, tag: 'doctor', signal}, signal);
     state.sqlQueries.push({keyword: kw, hits: hits.length, level: found.level});
@@ -406,17 +452,34 @@ ${scenario.id === 'consult' || scenario.id === 'followup' ? '给出治疗方案�
   let content = stripTerminate(reply);
   // 角色门控：医生输出若用了错误语言或替患者陈述，带原因重试一次
   content = await gateAndReview(env, 'doctor', content, dl, '', '', async (reason) => {
-    const retry = await callWithLangCheck(env, doctorSystemPrompt(state),
+    const retry = await callWithLangCheck(env, docSys,
       `${prompt}\n\n纠正：你上一条存在结构性问题（${reason}）。请以${state.doctor.roleLabel}身份、使用${dl}重新输出，不要替患者陈述症状。`,
       dl, {max: 900, temperature: 0.5, tag: 'doctor', signal}, signal);
     return stripTerminate(retry);
   }, signal);
 
+  // 防重复提问兜底：若草稿重复了前几轮已问且患者已答的内容，定向要求推进到下一未排查项或进入诊断方案
+  if (!terminated && env.DRY_RUN !== '1') {
+    const rep = detectRepeatedDoctorQuestion(content, view);
+    if (rep) {
+      const nextHint = progress.pendingGoals.length
+        ? `请改问尚未排查的要点（${progress.pendingGoals.slice(0, 2).join('、')}）`
+        : '核心信息已足够，请直接给出初步判断、检查或治疗建议';
+      const retry = await callWithLangCheck(env, docSys,
+        `${prompt}\n\n纠正：你上一条草稿${rep.reason}（原问：“${rep.prevQuestion}”；患者已答：“${rep.patientAnswer}”）。严禁重复询问患者已答内容！${nextHint}，用 2～3 句简洁自然推进。`,
+        dl, {max: 900, temperature: 0.4, tag: 'doctor_dedup', signal}, signal);
+      const deduped = stripTerminate(retry);
+      if (deduped && deduped !== content && !detectRepeatedDoctorQuestion(deduped, view)) {
+        content = deduped;
+      }
+    }
+  }
+
   const over = turnTooLong(content);
   if (over) {
     const fix = over.chars ? `回复 ${over.chars} 字，超过 260 字上限` : `回复 ${over.sentences} 句，超过 4 句上限`;
-    const retry = await callWithLangCheck(env, doctorSystemPrompt(state),
-      `${prompt}\n\n纠正：你上一条${fix}。医疗话轮应简短——请只保留最重要的一个事项讲清楚，其余内容留给后续话轮，压缩到 150 字左右。直接输出压缩后的回复，不要任何解释。`, dl,
+    const retry = await callWithLangCheck(env, docSys,
+      `${prompt}\n\n纠正：你上一条${fix}。请保持信息紧凑但不冗长，控制在 2～4 句、160～220 字以内。直接输出压缩后的回复，不要任何解释。`, dl,
       {max: 900, temperature: 0.5, tag: 'doctor', signal}, signal);
     const fixed = stripTerminate(retry);
     if (fixed.length < content.length) content = fixed;
@@ -1588,4 +1651,4 @@ function buildPromptPreview(scenarioId, interpreterType) {
   };
 }
 
-export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, normalizeLang, isSameLang, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, interpreterSystem, turnTooLong, bigramOverlap, intakeOpenTask, intakeReceptionTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, patientDob, intakeScenarioNote, diagnosisCriteriaNote, needsOperationalCheck, verifyOperationalAdvice, SAFE_REDLINES, medicalAssertionCandidate, verifyInterpreterBoundary, missingPlaceholders, missingRequiredPlaceholders, missingDefaultPlaceholders, applyCustomPrompt, gateOutput, semanticReview};
+export {makePatientInfo, doctorTurn, patientTurn, interpreterTurn, judgeTurn, managerCheck, isTerminate, splitList, genReference, genTeaching, judgeMedStaff, genM2Hint, genPersonalFeedback, genDoctorFeedback, tutorAnswer, langMismatch, normalizeLang, isSameLang, buildPromptPreview, judgeSystem, doctorSystem, patientSystem, interpreterSystem, turnTooLong, bigramOverlap, detectRepeatedDoctorQuestion, intakeOpenTask, intakeReceptionTask, intakePrinciplesTask, classifyPatientFamiliar, receptionistTurn, interpreterIntakeOpen, interpreterPrinciplesTurn, patientIntakeTurn, diagnosisReady, patientDob, intakeScenarioNote, diagnosisCriteriaNote, needsOperationalCheck, verifyOperationalAdvice, SAFE_REDLINES, medicalAssertionCandidate, verifyInterpreterBoundary, missingPlaceholders, missingRequiredPlaceholders, missingDefaultPlaceholders, applyCustomPrompt, gateOutput, semanticReview};
